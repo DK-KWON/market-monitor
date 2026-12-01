@@ -29,13 +29,16 @@ SECTOR_KO = {"Information Technology": "기술", "Communication Services": "커�
 def universe() -> pd.DataFrame:
     """S&P 500 + 나스닥 100. 열: ticker(야후 표기), name, sector. 매주 월요일에만 새로 받는다."""
     cached = read_json("_us_universe.json")
-    if cached and (now_kst().weekday() != 0 or cached.get("date") == now_kst().strftime("%Y%m%d")):
+    if cached and cached["rows"] and "cik" in cached["rows"][0] and (
+            now_kst().weekday() != 0 or cached.get("date") == now_kst().strftime("%Y%m%d")):
         return pd.DataFrame(cached["rows"])
     rows = {}
     try:
         sp = pd.read_csv("https://raw.githubusercontent.com/datasets/s-and-p-500-companies/main/data/constituents.csv")
         for _, r in sp.iterrows():
-            rows[r["Symbol"]] = {"name": r["Security"], "sector": SECTOR_KO.get(r["GICS Sector"], r["GICS Sector"])}
+            cik = r.get("CIK")
+            rows[r["Symbol"]] = {"name": r["Security"], "sector": SECTOR_KO.get(r["GICS Sector"], r["GICS Sector"]),
+                                 "cik": int(cik) if pd.notna(cik) else None}
     except Exception as e:  # noqa: BLE001
         log(f"S&P 500 목록 실패: {e}")
     try:
@@ -50,7 +53,7 @@ def universe() -> pd.DataFrame:
                     s = str(r[tk]).strip()
                     if s not in rows:
                         rows[s] = {"name": str(r[comp]) if comp else s,
-                                   "sector": SECTOR_KO.get(str(r[sec]), str(r[sec])) if sec else "기타"}
+                                   "sector": SECTOR_KO.get(str(r[sec]), str(r[sec])) if sec else "기타", "cik": None}
                 break
     except Exception as e:  # noqa: BLE001
         log(f"나스닥 100 목록 실패: {e}")
@@ -159,21 +162,29 @@ def _quarters(today: datetime) -> list[tuple[int, int]]:
     return out[::-1]
 
 
-def edgar_financials(tickers: list[str]) -> dict[str, dict]:
-    """{티커: {"q": [...], "rev", "op", "ni" (백만달러), "eps": [...], "equity"}}. 매주 월요일 또는 캐시 없을 때만."""
+def edgar_financials(tickers: list[str], ciks: dict[str, int] | None = None) -> dict[str, dict]:
+    """{티커: {"q": [...], "rev", "op", "ni" (백만달러), "eps": [...], "equity"}}. 매주 월요일 또는 캐시 없을 때만.
+    티커→CIK 는 S&P 500 목록의 CIK 열을 쓰고, 가능하면 SEC 전체 목록으로 보충한다."""
     cached = read_json("_us_fin.json", {})
     today = now_kst()
     if cached.get("data") and today.weekday() != 0:
         return cached["data"]
+    t2c = {t: c for t, c in (ciks or {}).items() if c}
     try:
         r = requests.get("https://www.sec.gov/files/company_tickers.json", headers=UA, timeout=60)
-        if r.status_code != 200:
-            log(f"EDGAR 티커 목록 HTTP {r.status_code}: {r.text[:150]!r}")
-        cik_map = r.json()
+        if r.status_code == 200:
+            for v in r.json().values():
+                t2c.setdefault(v["ticker"].replace(".", "-"), int(v["cik_str"]))
+        else:
+            log(f"SEC 티커 목록 HTTP {r.status_code} → S&P 500 목록의 CIK 만 사용 ({len(t2c)}개)")
     except Exception as e:  # noqa: BLE001
-        log(f"EDGAR 티커 목록 실패: {e}")
+        log(f"SEC 티커 목록 실패 → S&P 500 목록의 CIK 만 사용: {e}")
+    if not t2c:
         return cached.get("data", {})
-    t2c = {v["ticker"].replace(".", "-"): int(v["cik_str"]) for v in cik_map.values()}
+    probe = requests.get("https://data.sec.gov/api/xbrl/frames/us-gaap/NetIncomeLoss/USD/CY2025Q1.json", headers=UA, timeout=60)
+    if probe.status_code != 200:
+        log(f"EDGAR frames HTTP {probe.status_code} → 미국 실적 건너뜀")
+        return cached.get("data", {})
     qs = _quarters(today)
     years = sorted({y for y, _ in qs})
     frames: dict[tuple, dict[int, float]] = {}
@@ -287,7 +298,8 @@ def build(signals, build_mod) -> dict:
     c = close[tick]
     vol = px["volume"].reindex(columns=tick)
     value = c * vol   # 달러 거래대금. build_stocks 는 1e8 로 나누므로 cap·val20 은 '억달러' 단위가 된다
-    fin = edgar_financials(tick)
+    ciks = dict(zip(uni["ticker"], uni["cik"])) if "cik" in uni else {}
+    fin = edgar_financials(tick, {t: int(c) for t, c in ciks.items() if pd.notna(c)})
     caps = {}
     for t in tick:
         v = valuation(fin.get(t), float(c[t].dropna().iloc[-1]) if c[t].notna().any() else None)
