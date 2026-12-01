@@ -1,0 +1,108 @@
+name: update
+
+on:
+  schedule:
+    # GitHub cron 은 UTC 기준. 정시는 몰려서 지연되기 쉬워 몇 분 비켜 둠
+    - cron: "20 23 * * 0-4"   # 08:20 KST 월~금  장전 브리핑 + 매크로
+    - cron: "10 3 * * 1-5"    # 12:10 KST        장중 브리핑
+    - cron: "45 7 * * 1-5"    # 16:45 KST        마감: 일별 데이터 + 브리핑
+  workflow_dispatch:
+    inputs:
+      slot:
+        description: "실행 슬롯"
+        type: choice
+        options: [auto, pre, mid, close]
+        default: auto
+      force:
+        description: "휴장일에도 실행"
+        type: boolean
+        default: false
+  push:
+    branches: [main]
+    paths: ["site/**"]          # 화면 코드만 바꿨을 때는 수집 없이 재배포
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: update
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      # 실행 사이에 유지할 데이터(패널·JSON)는 store 브랜치에 커밋 1개로만 보관 → 저장소가 커지지 않음
+      - name: store 브랜치 가져오기
+        run: |
+          git clone --depth 1 --branch store \
+            "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" store \
+            || mkdir -p store
+          rm -rf store/.git
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: collector/requirements.txt
+
+      - run: pip install -r collector/requirements.txt
+
+      - name: 수집 · 계산 · 브리핑
+        if: github.event_name != 'push'
+        env:
+          STORE_DIR: ${{ github.workspace }}/store
+          KRX_ID: ${{ secrets.KRX_ID }}
+          KRX_PW: ${{ secrets.KRX_PW }}
+          KIS_APP_KEY: ${{ secrets.KIS_APP_KEY }}
+          KIS_APP_SECRET: ${{ secrets.KIS_APP_SECRET }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          ECOS_API_KEY: ${{ secrets.ECOS_API_KEY }}
+          FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
+          NAVER_CLIENT_ID: ${{ secrets.NAVER_CLIENT_ID }}
+          NAVER_CLIENT_SECRET: ${{ secrets.NAVER_CLIENT_SECRET }}
+          CLAUDE_MODEL: ${{ vars.CLAUDE_MODEL }}
+          BRIEF_WEB_SEARCH: ${{ vars.BRIEF_WEB_SEARCH }}
+        run: |
+          # 예약 실행이 늦게 시작돼도 슬롯이 바뀌지 않도록 cron 식으로 슬롯을 고정
+          SLOT="${{ inputs.slot || 'auto' }}"
+          case "${{ github.event.schedule }}" in
+            "20 23 * * 0-4") SLOT=pre ;;
+            "10 3 * * 1-5")  SLOT=mid ;;
+            "45 7 * * 1-5")  SLOT=close ;;
+          esac
+          python collector/run.py --slot "$SLOT" ${{ inputs.force && '--force' || '' }}
+
+      - name: 사이트에 데이터 넣기
+        run: |
+          mkdir -p site/data
+          if [ -d store/out ]; then cp -r store/out/. site/data/; fi
+          ls -la site/data
+
+      - name: store 브랜치 저장 (이력 없이 덮어쓰기)
+        if: github.event_name != 'push'
+        working-directory: store
+        run: |
+          git init -q -b store
+          git add -A
+          git -c user.name="github-actions" -c user.email="actions@github.com" commit -qm "store $(date -u +%FT%TZ)" || exit 0
+          git push -f -q "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" store
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

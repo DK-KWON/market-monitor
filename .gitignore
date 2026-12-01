@@ -1,0 +1,6 @@
+__pycache__/
+.env
+store/
+site/data/*.json
+worker/.wrangler/
+worker/node_modules/

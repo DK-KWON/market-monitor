@@ -1,0 +1,20 @@
+name = "market-monitor-quotes"
+main = "src/index.js"
+# 2024-09-02 이후 날짜여야 KIS 의 9443 포트로 요청이 나간다 (allow_custom_ports)
+compatibility_date = "2026-11-01"
+
+[vars]
+# 사이트 주소만 허용 (쉼표로 여러 개). 예: "https://아이디.github.io,http://localhost:8000"
+ALLOWED_ORIGINS = "*"
+CACHE_SEC = "15"
+# 실시간으로 볼 종목 (선택, 최대 10개). "코드:이름" 을 쉼표로 구분
+STOCKS = "005930:삼성전자,000660:SK하이닉스"
+
+# 토큰 저장용 KV. `npx wrangler kv namespace create KV` 로 만든 id 를 넣으세요.
+[[kv_namespaces]]
+binding = "KV"
+id = "여기에_KV_ID"
+
+# 비밀값은 파일에 쓰지 말고 아래 명령으로 등록:
+#   npx wrangler secret put KIS_APP_KEY
+#   npx wrangler secret put KIS_APP_SECRET

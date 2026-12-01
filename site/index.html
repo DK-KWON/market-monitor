@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="ko" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Market Monitor | 권동규</title>
+<meta name="description" content="국내 주식시장 대시보드 — 실시간 지수, AI 시장 브리핑, 섹터, RS 점수, 매크로">
+<script>try{document.documentElement.dataset.theme=localStorage.getItem("dk.theme")||"dark"}catch(e){}</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;700&family=IBM+Plex+Mono:wght@400;600&display=swap">
+<link rel="stylesheet" href="style.css">
+<script src="https://cdn.jsdelivr.net/npm/echarts@5.5.1/dist/echarts.min.js"></script>
+<script src="config.js"></script>
+<script src="app.js" defer></script>
+</head>
+<body>
+<header class="top">
+  <div class="top-in">
+    <a class="brand mono" href="#market">dk-kwon<span>/market</span></a>
+    <nav id="nav">
+      <a href="#market">시장</a>
+      <a href="#sector">섹터</a>
+      <a href="#rs">RS 점수</a>
+      <a href="#macro">매크로</a>
+      <a href="#brief">브리핑</a>
+    </nav>
+    <a class="home" href="/">← 리서치</a>
+    <div class="theme" role="group" aria-label="화면 테마">
+      <button type="button" data-t="light" aria-label="라이트 모드"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg><span>라이트</span></button>
+      <button type="button" data-t="dark" aria-label="다크 모드"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg><span>다크</span></button>
+    </div>
+  </div>
+</header>
+<div class="live"><div class="live-in" id="live"></div></div>
+<main id="view"><div class="loading">불러오는 중…</div></main>
+<footer class="foot">
+  <span>데이터: KRX · 한국투자증권 · WICS(FnGuide) · 한국은행 ECOS · FRED · 네이버 뉴스. 브리핑은 Claude 가 수집 데이터를 요약한 것으로 오류가 있을 수 있습니다.</span>
+  <span>투자 판단의 책임은 본인에게 있습니다. <span id="updated"></span></span>
+</footer>
+</body>
+</html>
