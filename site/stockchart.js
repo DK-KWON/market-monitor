@@ -36,7 +36,7 @@
       rightPriceScale: { borderColor: line, scaleMargins: { top: 0.06, bottom: data.a ? 0.24 : 0.06 } },
       timeScale: { borderColor: line, rightOffset: 4 },
       crosshair: { mode: 0 },
-      localization: { locale: "ko-KR", priceFormatter: nf },
+      localization: { locale: "ko-KR", priceFormatter: (x) => (x < 0 ? "" : nf(x)) },
     });
 
     const n = data.d.length;
