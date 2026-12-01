@@ -3,13 +3,9 @@
 - KRX (pykrx, KRX 로그인 필요: KRX_ID / KRX_PW)
 - WICS 섹터 분류 (FnGuide wiseindex)
 - 한국은행 ECOS, FRED
-- 네이버 뉴스 검색 API
-- 한국투자증권 KIS Open API (장중 지수)
 """
 from __future__ import annotations
 
-import html
-import re
 import time
 from datetime import datetime, timedelta
 
@@ -193,60 +189,3 @@ def fred(years: int = 3) -> dict:
         except Exception as e:  # noqa: BLE001
             log(f"FRED {name} 실패: {e}")
     return out
-
-
-# ───────────────────────── 뉴스 ─────────────────────────
-NEWS_QUERIES = ["코스피", "코스닥", "증시 외국인", "환율 금리"]
-
-
-def naver_news(limit_per_query: int = 15) -> list[dict]:
-    cid, sec = env("NAVER_CLIENT_ID"), env("NAVER_CLIENT_SECRET")
-    if not (cid and sec):
-        log("네이버 API 키 없음 → 뉴스 없이 진행")
-        return []
-    seen, out = set(), []
-    for q in NEWS_QUERIES:
-        try:
-            r = requests.get("https://openapi.naver.com/v1/search/news.json",
-                             params={"query": q, "display": limit_per_query, "sort": "date"},
-                             headers={"X-Naver-Client-Id": cid, "X-Naver-Client-Secret": sec}, timeout=15)
-            for it in r.json().get("items", []):
-                title = html.unescape(re.sub(r"<[^>]+>", "", it["title"]))
-                if title in seen:
-                    continue
-                seen.add(title)
-                out.append({"title": title,
-                            "desc": html.unescape(re.sub(r"<[^>]+>", "", it.get("description", "")))[:160],
-                            "link": it.get("originallink") or it.get("link"), "pub": it.get("pubDate")})
-        except Exception as e:  # noqa: BLE001
-            log(f"뉴스 '{q}' 실패: {e}")
-    return out
-
-
-# ───────────────────────── KIS (장중 지수) ─────────────────────────
-KIS_BASE = "https://openapi.koreainvestment.com:9443"
-KIS_INDEX = {"KOSPI": "0001", "KOSDAQ": "1001", "KOSPI200": "2001"}
-
-
-def kis_indices() -> dict:
-    """장중 지수 스냅샷. 키가 없거나 실패하면 빈 dict."""
-    key, secret = env("KIS_APP_KEY"), env("KIS_APP_SECRET")
-    if not (key and secret):
-        return {}
-    try:
-        tok = requests.post(f"{KIS_BASE}/oauth2/tokenP", timeout=15,
-                            json={"grant_type": "client_credentials", "appkey": key, "appsecret": secret}).json()["access_token"]
-        out = {}
-        for name, code in KIS_INDEX.items():
-            o = requests.get(f"{KIS_BASE}/uapi/domestic-stock/v1/quotations/inquire-index-price", timeout=15,
-                             params={"FID_COND_MRKT_DIV_CODE": "U", "FID_INPUT_ISCD": code},
-                             headers={"authorization": f"Bearer {tok}", "appkey": key, "appsecret": secret,
-                                      "tr_id": "FHPUP02100000", "custtype": "P"}).json()["output"]
-            out[name] = {"value": float(o["bstp_nmix_prpr"]), "chg_pct": float(o["bstp_nmix_prdy_ctrt"]),
-                         "up": int(o.get("ascn_issu_cnt") or 0), "down": int(o.get("down_issu_cnt") or 0),
-                         "value_krw_mil": float(o.get("acml_tr_pbmn") or 0)}
-            time.sleep(0.1)
-        return out
-    except Exception as e:  # noqa: BLE001
-        log(f"KIS 지수 실패: {e}")
-        return {}

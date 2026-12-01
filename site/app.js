@@ -190,31 +190,12 @@ function setTheme(t) {
   route();
 }
 
-/* ───────── 브리핑 카드 ───────── */
-const MOOD = { risk_on: "위험선호", neutral: "중립", risk_off: "위험회피" };
-function briefCard(b, { compact = false } = {}) {
-  if (!b) return h("div", { class: "card brief" }, h("div", { class: "empty" }, "아직 브리핑이 없습니다. ANTHROPIC_API_KEY 를 등록하면 장전·장중·마감에 자동 생성됩니다."));
-  return h("div", { class: "card brief" },
-    h("div", { class: "brief-head" },
-      h("span", { class: "badge" }, `${b.slot_label || ""} 브리핑`),
-      h("span", { class: "hl" }, b.headline),
-      b.mood && h("span", { class: `mood ${b.mood}` }, MOOD[b.mood] || b.mood)),
-    h("div", { class: "issues" }, (b.issues || []).map((it) => h("div", { class: "issue" },
-      h("h4", {}, it.title),
-      h("p", {}, it.summary),
-      !compact && it.evidence?.length > 0 && h("ul", {}, it.evidence.map((e) => h("li", {}, e))),
-      it.tickers?.length > 0 && h("div", { class: "chips" }, it.tickers.map((t) => h("a", { class: "chip", href: `#rs?q=${t.code}` }, t.name)))))),
-    b.watch?.length > 0 && h("div", { class: "watch" }, h("b", {}, "체크포인트 "), b.watch.join(" · ")),
-    h("div", { class: "brief-meta" }, `${b.generated} 생성 · ${b.model === "demo" ? "예시 데이터" : "Claude 요약"}${b.news_used ? ` · 뉴스 ${b.news_used}건 참고` : ""} · 수치는 수집 데이터 기준`));
-}
-
 /* ───────── 페이지: 시장 ───────── */
 const SPANS = { "1개월": 31, "3개월": 92, "6개월": 183, "1년": 366, "3년": 1100 };
 async function renderMarket(v) {
-  const [m, sec, briefs] = await Promise.all([get("market.json"), get("sector.json"), get("briefs.json")]);
+  const [m, sec] = await Promise.all([get("market.json"), get("sector.json")]);
   if (!m) return v.append(h("div", { class: "empty" }, "데이터가 아직 없습니다."));
   v.append(h("h1", {}, "시장 개요", h("small", {}, `기준일 ${m.asof}`)));
-  if (briefs?.items?.length) v.append(h("div", { class: "grid" }, briefCard(briefs.items[0])));
 
   const span = UI.get("mk.span", "6개월");
   v.append(h("div", { class: "bar" }, seg(Object.keys(SPANS), span, (p) => { UI.set("mk.span", p); route(); })));
@@ -346,17 +327,8 @@ async function renderMacro(v) {
   }
 }
 
-/* ───────── 페이지: 브리핑 기록 ───────── */
-async function renderBrief(v) {
-  const b = await get("briefs.json");
-  v.append(h("h1", {}, "브리핑 기록", h("small", {}, "장 시작 전 · 장중 · 장 마감, 최근 60건")));
-  const items = b?.items || [];
-  if (!items.length) return v.append(briefCard(null));
-  for (const it of items) v.append(h("div", { class: "grid" }, briefCard(it)));
-}
-
 /* ───────── 라우터 ───────── */
-const PAGES = { market: renderMarket, sector: renderSector, rs: renderRS, macro: renderMacro, brief: renderBrief };
+const PAGES = { market: renderMarket, sector: renderSector, rs: renderRS, macro: renderMacro };
 async function route() {
   const [id, qs] = (location.hash.slice(1) || "market").split("?");
   const page = PAGES[id] ? id : "market";
@@ -373,11 +345,6 @@ async function boot() {
   META = await fetch(`data/meta.json?t=${Date.now()}`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
   $("#updated").textContent = META ? `· 데이터 갱신 ${META.generated}${META.demo ? " (예시 데이터)" : ""}` : "";
   document.querySelectorAll(".theme button").forEach((b) => b.addEventListener("click", () => setTheme(b.dataset.t)));
-  get("briefs.json").then((b) => {
-    if (b?.items?.length) return;
-    document.querySelector('#nav a[href="#brief"]')?.remove();
-    document.querySelector("#brief-note")?.remove();
-  });
   window.addEventListener("hashchange", route);
   renderLive();
   route();

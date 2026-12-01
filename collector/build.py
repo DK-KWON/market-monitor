@@ -115,31 +115,3 @@ def build_market(stocks: list[dict], index_hist: dict) -> dict:
         "rs_up": big[big["rs"] >= 70].nlargest(10, "rs_chg")[cols + ["rs", "rs_chg"]].to_dict("records"),
     }
     return {"index": index_hist, "breadth": breadth, "movers": movers}
-
-
-def brief_context(market: dict, sectors: dict, macro: dict, live: dict) -> dict:
-    """Claude 에게 넘길 '사실' 묶음. 숫자는 전부 여기서 나오고, 모델은 해석만 한다."""
-    def last(series, n=1):
-        if not series or not series.get("v"):
-            return None
-        v = series["v"]
-        return {"date": series["d"][-1], "value": v[-1],
-                "chg_1d": round(v[-1] - v[-2], 3) if len(v) > 1 else None}
-
-    idx = {k: last(v) for k, v in (market.get("index") or {}).items()}
-    for k, v in idx.items():
-        s = market["index"][k]["v"]
-        if v and len(s) > 1:
-            v["chg_pct_1d"] = round((s[-1] / s[-2] - 1) * 100, 2)
-    sec = sorted(sectors.get("rows", []), key=lambda r: -(r.get("1일") or 0))
-    pick = lambda r: {"섹터": r["name"], "1일": r.get("1일"), "1주": r.get("1주"), "1개월": r.get("1개월")}  # noqa: E731
-    return {
-        "live_indices": live or None,
-        "close_indices": idx,
-        "breadth": market.get("breadth"),
-        "sector_top": [pick(r) for r in sec[:3]],
-        "sector_bottom": [pick(r) for r in sec[-3:]],
-        "gainers": [{"종목": x["n"], "코드": x["c"], "등락률": x["r1d"], "섹터": x["s"]} for x in market["movers"]["gainers"][:8]],
-        "losers": [{"종목": x["n"], "코드": x["c"], "등락률": x["r1d"], "섹터": x["s"]} for x in market["movers"]["losers"][:8]],
-        "macro": {k: last(v) for k, v in (macro or {}).items()},
-    }

@@ -1,12 +1,11 @@
 """수집 파이프라인 진입점.
 
     python collector/run.py                 # auto: 현재 시각으로 슬롯 결정
-    python collector/run.py --slot close    # 장 마감: 일별 데이터 갱신 + 브리핑
-    python collector/run.py --slot mid      # 장중 브리핑만
-    python collector/run.py --slot pre      # 장전: 매크로 갱신 + 브리핑
+    python collector/run.py --slot close    # 장 마감: 일별 데이터 + 매크로 갱신
+    python collector/run.py --slot pre      # 장전: 매크로 갱신 (밤사이 미국 지표)
     python collector/run.py --demo          # 가짜 데이터로 사이트 미리보기
 
-슬롯 (KST): pre < 09:00 ≤ mid < 15:40 ≤ close
+슬롯 (KST): 15:40 이전이면 pre, 이후면 close
 """
 from __future__ import annotations
 
@@ -20,13 +19,10 @@ import build  # noqa: E402
 import sources  # noqa: E402
 from common import OUT, ROOT, STORE, env, log, now_kst, read_json, write_json  # noqa: E402
 
-BRIEF_HISTORY = 60
-
-
 def pick_slot() -> str:
     t = now_kst()
     hm = t.hour * 100 + t.minute
-    return "pre" if hm < 900 else "mid" if hm < 1540 else "close"
+    return "pre" if hm < 1540 else "close"
 
 
 def is_trading_day(today: str) -> bool:
@@ -85,26 +81,9 @@ def run_daily(today: str):
     log(f"일별 데이터 완료: {len(stocks)}종목, 기준일 {asof}")
 
 
-def run_brief(slot: str):
-    market, sector = read_json("market.json"), read_json("sector.json", {})
-    if not market:
-        log("market.json 없음 → 브리핑 건너뜀 (먼저 close 슬롯을 한 번 실행하세요)")
-        return
-    live = sources.kis_indices() if slot != "pre" else {}
-    ctx = build.brief_context(market, sector, read_json("macro.json", {}), live)
-    news = sources.naver_news()
-    b = __import__("brief").generate(slot, ctx, news)
-    if not b:
-        return
-    hist = read_json("briefs.json", {"items": []})
-    hist["items"] = ([b] + hist.get("items", []))[:BRIEF_HISTORY]
-    write_json("briefs.json", hist)
-    log(f"브리핑 저장: {b.get('headline')}")
-
-
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--slot", choices=["auto", "pre", "mid", "close"], default="auto")
+    ap.add_argument("--slot", choices=["auto", "pre", "close"], default="auto")
     ap.add_argument("--demo", action="store_true")
     ap.add_argument("--force", action="store_true", help="휴장일에도 실행")
     a = ap.parse_args()
@@ -125,8 +104,6 @@ def main():
             refresh_macro()
         if slot == "close":
             run_daily(today)
-        if env("ANTHROPIC_API_KEY"):
-            run_brief(slot)
 
     write_json("meta.json", {"generated": now_kst().strftime("%Y-%m-%d %H:%M"), "slot": slot})
     publish()

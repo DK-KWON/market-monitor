@@ -49,32 +49,9 @@ def run(n_stocks: int = 600, days: int = 300, seed: int = 7):
         "WTI": series(75, 0.8, "$", "예시"),
     }
 
-    g, l_ = market["movers"]["gainers"], market["movers"]["losers"]
-    top = sorted(sector["rows"], key=lambda r: -(r["1일"] or 0))
-    brief = {
-        "headline": "예시 브리핑 — API 키를 넣으면 실제 내용으로 바뀝니다",
-        "mood": "neutral", "slot": "close", "slot_label": "장 마감",
-        "generated": now_kst().strftime("%Y-%m-%d %H:%M"), "model": "demo", "news_used": 0,
-        "issues": [
-            {"title": f"{top[0]['name']} 섹터 강세",
-             "summary": f"{top[0]['name']} 섹터가 시총 가중 {top[0]['1일']:+.2f}%로 가장 강했다. 이 문장은 데모 데이터로 만든 예시다.",
-             "evidence": [f"{top[0]['name']} 1일 {top[0]['1일']:+.2f}%", f"상승 비율 {top[0]['up_ratio']:.0f}%"],
-             "tickers": [{"code": x["c"], "name": x["n"]} for x in top[0]["leaders"][:2]]},
-            {"title": f"{top[-1]['name']} 섹터 약세",
-             "summary": f"{top[-1]['name']} 섹터는 {top[-1]['1일']:+.2f}%로 가장 약했다.",
-             "evidence": [f"{top[-1]['name']} 1일 {top[-1]['1일']:+.2f}%"], "tickers": []},
-            {"title": "급등·급락 종목",
-             "summary": f"{g[0]['n']}이(가) {g[0]['r1d']:+.1f}%로 가장 많이 올랐고, {l_[0]['n']}은(는) {l_[0]['r1d']:+.1f}%로 가장 많이 내렸다.",
-             "evidence": [f"{g[0]['n']} {g[0]['r1d']:+.1f}%", f"{l_[0]['n']} {l_[0]['r1d']:+.1f}%"],
-             "tickers": [{"code": g[0]["c"], "name": g[0]["n"]}, {"code": l_[0]["c"], "name": l_[0]["n"]}]},
-        ],
-        "watch": ["실제 운영 시에는 다음 세션 체크포인트가 여기에 들어갑니다."],
-    }
-
     write_json("stocks.json", {"asof": asof, "rows": stocks})
     write_json("sector.json", sector)
     write_json("market.json", market)
     write_json("macro.json", macro)
-    write_json("briefs.json", {"items": [brief]})
     write_json("meta.json", {"generated": now_kst().strftime("%Y-%m-%d %H:%M"), "slot": "demo", "demo": True})
     print(f"데모 데이터 생성 완료: {len(stocks)}종목, {len(sector['rows'])}섹터")

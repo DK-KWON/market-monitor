@@ -3,15 +3,14 @@ name: update
 on:
   schedule:
     # GitHub cron 은 UTC 기준. 정시는 몰려서 지연되기 쉬워 몇 분 비켜 둠
-    - cron: "20 23 * * 0-4"   # 08:20 KST 월~금  장전 브리핑 + 매크로
-    - cron: "10 3 * * 1-5"    # 12:10 KST        장중 브리핑
-    - cron: "45 7 * * 1-5"    # 16:45 KST        마감: 일별 데이터 + 브리핑
+    - cron: "20 23 * * 0-4"   # 08:20 KST 월~금  장전: 매크로 갱신
+    - cron: "45 7 * * 1-5"    # 16:45 KST        마감: 일별 데이터 + 매크로
   workflow_dispatch:
     inputs:
       slot:
         description: "실행 슬롯"
         type: choice
-        options: [auto, pre, mid, close]
+        options: [auto, pre, close]
         default: auto
       force:
         description: "휴장일에도 실행"
@@ -53,27 +52,19 @@ jobs:
 
       - run: pip install -r collector/requirements.txt
 
-      - name: 수집 · 계산 · 브리핑
+      - name: 수집 · 계산
         if: github.event_name != 'push'
         env:
           STORE_DIR: ${{ github.workspace }}/store
           KRX_ID: ${{ secrets.KRX_ID }}
           KRX_PW: ${{ secrets.KRX_PW }}
-          KIS_APP_KEY: ${{ secrets.KIS_APP_KEY }}
-          KIS_APP_SECRET: ${{ secrets.KIS_APP_SECRET }}
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           ECOS_API_KEY: ${{ secrets.ECOS_API_KEY }}
           FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
-          NAVER_CLIENT_ID: ${{ secrets.NAVER_CLIENT_ID }}
-          NAVER_CLIENT_SECRET: ${{ secrets.NAVER_CLIENT_SECRET }}
-          CLAUDE_MODEL: ${{ vars.CLAUDE_MODEL }}
-          BRIEF_WEB_SEARCH: ${{ vars.BRIEF_WEB_SEARCH }}
         run: |
           # 예약 실행이 늦게 시작돼도 슬롯이 바뀌지 않도록 cron 식으로 슬롯을 고정
           SLOT="${{ inputs.slot || 'auto' }}"
           case "${{ github.event.schedule }}" in
             "20 23 * * 0-4") SLOT=pre ;;
-            "10 3 * * 1-5")  SLOT=mid ;;
             "45 7 * * 1-5")  SLOT=close ;;
           esac
           python collector/run.py --slot "$SLOT" ${{ inputs.force && '--force' || '' }}
