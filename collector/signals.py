@@ -255,17 +255,22 @@ def build_vcp(adj_close: pd.DataFrame, value: pd.DataFrame, stocks: list[dict]) 
 
 
 # ───────────────────────── 5. 종목별 차트 데이터 ─────────────────────────
-CHART_DAYS = 260
+CHART_DAYS = 260          # 최근 파일(charts/) 길이. 그 이전은 charts_arch/ 로 나눠 필요할 때 불러온다
+ARCH_DAYS = 1300          # 과거 파일까지 합친 최대 길이 (약 5년)
 
 
-def build_charts(panel: dict, adj_close: pd.DataFrame, codes: list[str]) -> dict[str, dict]:
-    """종목별 일봉(수정주가 기준 시가·고가·저가·종가)과 거래대금(억원)."""
+def build_charts(panel: dict, adj_close: pd.DataFrame, codes: list[str], part: str = "recent") -> dict[str, dict]:
+    """종목별 일봉(수정주가 기준 시가·고가·저가·종가)과 거래대금(억원).
+    part = "recent" 최근 CHART_DAYS, "arch" 그 이전 (최대 ARCH_DAYS 까지)."""
     close = panel["close"].reindex(adj_close.index)
-    factor = (adj_close / close).iloc[-CHART_DAYS:]
+    sl = slice(-CHART_DAYS, None) if part == "recent" else slice(-ARCH_DAYS, -CHART_DAYS)
+    factor = (adj_close / close).iloc[sl]
     idx = factor.index
     get = lambda f: panel[f].reindex(index=idx) if not panel[f].empty else None  # noqa: E731
     o, hi, lo, val = get("open"), get("high"), get("low"), get("value")
-    c = adj_close.iloc[-CHART_DAYS:]
+    c = adj_close.iloc[sl]
+    if c.empty:
+        return {}
     dates = [d.strftime("%Y-%m-%d") for d in idx]
     out = {}
     for code in codes:

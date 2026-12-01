@@ -65,7 +65,7 @@ def universe() -> pd.DataFrame:
 
 
 # ───────────────────────── 가격 ─────────────────────────
-def download(tickers: list[str], period: str = "2y") -> dict[str, pd.DataFrame]:
+def download(tickers: list[str], period: str = "5y") -> dict[str, pd.DataFrame]:
     """{필드: DataFrame(날짜×티커)} 필드 = open, high, low, close, volume. 100개씩 나눠 받는다."""
     import yfinance as yf
 
@@ -278,10 +278,12 @@ def build(signals, build_mod) -> dict:
     panel = {"close": c, "open": px["open"].reindex(columns=tick), "high": px["high"].reindex(columns=tick),
              "low": px["low"].reindex(columns=tick), "value": value, "mcap": mcap}
     charts = signals.build_charts(panel, c, tick)
-    for t, row in charts.items():
+    arch = signals.build_charts(panel, c, tick, part="arch")
+    for row in list(charts.values()) + list(arch.values()):
         if row.get("a"):
-            row["a"] = [round(x * 1e8 / 1e6, 1) if x is not None else None for x in row["a"]]   # 백만달러
+            row["a"] = [round(x * 100, 1) if x is not None else None for x in row["a"]]   # 억달러 → 백만달러
+    for t, row in charts.items():
         if t in fin:
             row["fin"] = {**fin[t], "val": valuation(fin[t], row["c"][-1])}
     log(f"미국: {len(stocks)}종목, 국면 {regime.get('score') if regime else None}, VCP {len(vcp['rows'])}")
-    return {"stocks": stocks, "charts": charts}
+    return {"stocks": stocks, "charts": charts, "arch": arch}

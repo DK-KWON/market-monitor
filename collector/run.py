@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import argparse
+from datetime import timedelta
 import sys
 from pathlib import Path
 
@@ -45,18 +46,48 @@ def refresh_macro():
     return macro or read_json("macro.json", {})
 
 
-def write_charts(charts: dict, market: str = "KR") -> None:
-    """data/charts/{code}.json — 같은 시장에서 빠진 종목(상장폐지·지수 제외) 파일은 지운다.
-    국내 코드는 숫자로, 미국 티커는 영문자로 시작한다."""
-    d = OUT / "charts"
+def write_charts(charts: dict, market: str = "KR", folder: str = "charts", only: set | None = None) -> None:
+    """data/{folder}/{code}.json — 같은 시장에서 빠진 종목(상장폐지·지수 제외) 파일은 지운다.
+    국내 코드는 숫자로, 미국 티커는 영문자로 시작한다. only 가 있으면 그 종목만 다시 쓴다."""
+    d = OUT / folder
     d.mkdir(parents=True, exist_ok=True)
     for f in d.glob("*.json"):
         same = f.stem[:1].isalpha() == (market == "US")
         if same and f.stem not in charts:
             f.unlink()
+    n = 0
     for code, row in charts.items():
-        write_json(f"charts/{code}.json", row)
-    log(f"종목 차트 {len(charts)}개 저장")
+        if only is not None and code not in only and (d / f"{code}.json").exists():
+            continue
+        write_json(f"{folder}/{code}.json", row)
+        n += 1
+    log(f"{folder}: {market} {n}개 저장")
+
+
+def arch_targets(market: str, first_date: str, codes: list[str], events: list[dict] | None = None) -> set | None:
+    """과거 차트 파일을 다시 쓸 종목. None = 전부.
+    월요일, 패널 시작일이 바뀌었을 때(과거 백필), 파일이 없는 종목, 최근 10일 안에 분할·병합이 있었던 종목."""
+    meta = read_json("_arch.json", {})
+    if now_kst().weekday() == 0 or meta.get(market) != first_date:
+        meta[market] = first_date
+        write_json("_arch.json", meta)
+        return None
+    recent = (now_kst() - timedelta(days=10)).strftime("%Y-%m-%d")
+    return {e["code"] for e in (events or []) if e["date"] >= recent}
+
+
+def run_backfill():
+    """국내 패널 과거 백필 (장전 슬롯에서 조금씩)."""
+    if not (env("KRX_ID") and env("KRX_PW")):
+        return
+    try:
+        panel = sources.load_panel()
+        panel, n = sources.backfill_old(panel)
+        if n:
+            sources.save_panel(panel)
+            log(f"과거 백필 {n}거래일 추가 → 패널 {len(panel['close'])}거래일")
+    except Exception as e:  # noqa: BLE001
+        log(f"과거 백필 실패: {e}")
 
 
 def run_daily(today: str):
@@ -129,6 +160,8 @@ def run_daily(today: str):
         if code in fin or code in val:
             row["fin"] = {**fin.get(code, {}), "val": val.get(code, {})}
     write_charts(charts, "KR")
+    arch = signals.build_charts(panel, adj, [r["c"] for r in stocks], part="arch")
+    write_charts(arch, "KR", "charts_arch", arch_targets("KR", adj.index[0].strftime("%Y-%m-%d"), list(arch), events))
     log(f"시장 국면 {regime.get('score')} / {regime.get('exposure', {}).get('label')}, VCP 후보 {len(vcp['rows'])}종목")
     log(f"일별 데이터 완료: {len(stocks)}종목, 기준일 {asof}")
 
@@ -140,6 +173,8 @@ def run_us():
         res = us.build(signals, build)
         if res:
             write_charts(res["charts"], "US")
+            first = min((r["d"][0] for r in res["arch"].values() if r.get("d")), default="")
+            write_charts(res["arch"], "US", "charts_arch", arch_targets("US", first, list(res["arch"])))
     except Exception as e:  # noqa: BLE001
         import traceback
         log(f"미국 시장 실패: {e}\n{traceback.format_exc()[-800:]}")
@@ -167,6 +202,8 @@ def main():
         if slot in ("pre", "close"):
             refresh_macro()
             run_us()
+        if slot == "pre":
+            run_backfill()
         if slot == "close":
             run_daily(today)
 

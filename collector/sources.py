@@ -18,7 +18,7 @@ UA = {"User-Agent": "Mozilla/5.0 (market-monitor)"}
 
 # ───────────────────────── KRX 종목 패널 ─────────────────────────
 PANEL_FIELDS = ["close", "value", "mcap", "open", "high", "low"]   # 종가, 거래대금, 시가총액, 시가, 고가, 저가
-KEEP_DAYS = 400                              # 패널에 유지할 거래일 수 (52주 + 여유)
+KEEP_DAYS = 1300                             # 패널에 유지할 거래일 수 (약 5년, 종목 차트용)
 
 
 def load_panel() -> dict[str, pd.DataFrame]:
@@ -69,6 +69,35 @@ def _krx_day(date: str) -> pd.DataFrame | None:
     if ohlc is not None:
         out = out.join(ohlc, how="left")
     return out
+
+
+def backfill_old(panel: dict[str, pd.DataFrame], target: int = 1250, max_days: int = 250) -> tuple[dict, int]:
+    """패널 앞쪽(과거)을 채운다. 한 번에 max_days 영업일씩 거슬러 올라가며, target 거래일이 차면 멈춘다."""
+    close = panel["close"]
+    if close.empty or len(close) >= target:
+        return panel, 0
+    first = close.index.min()
+    days = pd.bdate_range(end=first - timedelta(days=1), periods=max_days)
+    log(f"KRX 과거 백필: {days[0]:%Y-%m-%d} ~ {days[-1]:%Y-%m-%d} (현재 {len(close)}거래일)")
+    rows = {f: {} for f in PANEL_FIELDS}
+    for d in days:
+        try:
+            df = _krx_day(d.strftime("%Y%m%d"))
+        except Exception as e:  # noqa: BLE001
+            log(f"  {d:%Y%m%d} 실패: {e}")
+            continue
+        if df is None:
+            continue
+        for f, col in (("close", "종가"), ("value", "거래대금"), ("mcap", "시가총액"), ("open", "시가"), ("high", "고가"), ("low", "저가")):
+            if col in df:
+                rows[f][d] = df[col]
+    n = len(rows["close"])
+    for f in PANEL_FIELDS:
+        if rows[f]:
+            new = pd.DataFrame(rows[f]).T
+            new.columns = new.columns.astype(str)
+            panel[f] = pd.concat([new, panel[f]]).groupby(level=0).last().sort_index() if not panel[f].empty else new.sort_index()
+    return panel, n
 
 
 def update_panel(panel: dict[str, pd.DataFrame], today: str, backfill_days: int = 260,
@@ -139,7 +168,7 @@ def update_panel(panel: dict[str, pd.DataFrame], today: str, backfill_days: int 
     return panel, {"markets": markets, "names": names}
 
 
-def krx_index_history(years: int = 3) -> dict:
+def krx_index_history(years: int = 5) -> dict:
     """KOSPI(1001)·KOSDAQ(2001) 지수 종가·거래대금 이력. 거래대금은 분배일 계산에 쓴다."""
     from pykrx import stock
 
