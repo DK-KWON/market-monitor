@@ -18,7 +18,7 @@ from common import env, log, now_kst, read_json, write_json
 DART = "https://opendart.fss.or.kr/api"
 REPORTS = (("11013", 1), ("11012", 2), ("11014", 3), ("11011", 4))   # 1분기 · 반기 · 3분기 · 사업보고서
 N_QUARTERS = 8
-MAX_NEW_REPORTS = 5     # 한 번 실행에 새로 받는 보고서 수 상한 (실행 시간 제한 대비). 처음엔 며칠에 걸쳐 채워진다
+MAX_NEW_REPORTS = 4     # 한 번 실행에 새로 받는 보고서 수 상한 (보고서 하나에 약 10분) (실행 시간 제한 대비). 처음엔 며칠에 걸쳐 채워진다
 
 
 # ───────────────────────── KRX 밸류 ─────────────────────────
@@ -155,7 +155,7 @@ def dart_financials(stock_codes: list[str]) -> dict[str, dict]:
     need = []
     for y in years:
         for reprt, q in REPORTS:
-            if (y, q) not in periods and not (q == 4 and any(p[0] == y for p in periods)):
+            if (y, q) not in periods:
                 continue
             k = f"{y}_{reprt}"
             recent = (y, q) >= periods[-3]          # 최근 3개 분기는 정정·지연 제출이 있어 일주일마다 다시 받는다
