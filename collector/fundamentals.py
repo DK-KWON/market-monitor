@@ -18,6 +18,7 @@ from common import env, log, now_kst, read_json, write_json
 DART = "https://opendart.fss.or.kr/api"
 REPORTS = (("11013", 1), ("11012", 2), ("11014", 3), ("11011", 4))   # 1분기 · 반기 · 3분기 · 사업보고서
 N_QUARTERS = 8
+MAX_NEW_REPORTS = 5     # 한 번 실행에 새로 받는 보고서 수 상한 (실행 시간 제한 대비). 처음엔 며칠에 걸쳐 채워진다
 
 
 # ───────────────────────── KRX 밸류 ─────────────────────────
@@ -67,29 +68,34 @@ def _num(x) -> float | None:
         return None
 
 
-def _fetch_report(key: str, corp_list: list[str], year: int, reprt: str) -> list[dict]:
-    rows = []
-    for i in range(0, len(corp_list), 100):
-        chunk = corp_list[i:i + 100]
-        for attempt in range(3):
-            try:
-                j = requests.get(f"{DART}/fnlttMultiAcnt.json", timeout=60, params={
-                    "crtfc_key": key, "corp_code": ",".join(chunk), "bsns_year": str(year), "reprt_code": reprt}).json()
-                break
-            except Exception as e:  # noqa: BLE001
-                log(f"  DART {year}/{reprt} 재시도 {attempt + 1}: {e}")
-                time.sleep(2)
-        else:
+def _fetch_chunk(key: str, chunk: list[str], year: int, reprt: str) -> list[dict]:
+    for attempt in range(3):
+        try:
+            j = requests.get(f"{DART}/fnlttMultiAcnt.json", timeout=120, params={
+                "crtfc_key": key, "corp_code": ",".join(chunk), "bsns_year": str(year), "reprt_code": reprt}).json()
+        except Exception as e:  # noqa: BLE001
+            log(f"  DART {year}/{reprt} 재시도 {attempt + 1}: {e}")
+            time.sleep(2)
             continue
         st = j.get("status")
         if st == "000":
-            rows += j.get("list", [])
-        elif st == "020":
+            return j.get("list", [])
+        if st == "020":
             raise RuntimeError("OpenDART 일일 호출 한도 초과")
-        elif st not in ("013",):   # 013 = 데이터 없음 (아직 제출 전)
+        if st != "013":   # 013 = 데이터 없음 (아직 제출 전)
             log(f"  DART {year}/{reprt} 상태 {st}: {j.get('message')}")
-        time.sleep(0.3)
-    return rows
+        return []
+    return []
+
+
+def _fetch_report(key: str, corp_list: list[str], year: int, reprt: str) -> list[dict]:
+    """100개 회사씩 나눠 4개를 동시에 요청한다 (한 요청이 10초 이상 걸려서)."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    chunks = [corp_list[i:i + 100] for i in range(0, len(corp_list), 100)]
+    with ThreadPoolExecutor(max_workers=4) as ex:
+        parts = list(ex.map(lambda c: _fetch_chunk(key, c, year, reprt), chunks))
+    return [r for p in parts for r in p]
 
 
 ACCOUNTS = {
@@ -144,20 +150,33 @@ def dart_financials(stock_codes: list[str]) -> dict[str, dict]:
     years = sorted({y for y, _ in periods})
 
     cache = read_json("_dart_reports.json", {})
-    weekly = today.weekday() == 0 or not cache
-    summaries: dict[tuple[int, int], dict] = {}
+    stamp = read_json("_dart_stamp.json", {})        # 보고서별 마지막으로 받은 날
+    week_ago = (today.toordinal() - 7)
+    need = []
     for y in years:
         for reprt, q in REPORTS:
             if (y, q) not in periods and not (q == 4 and any(p[0] == y for p in periods)):
                 continue
             k = f"{y}_{reprt}"
-            recent = (y, q) >= periods[-3]          # 최근 3개 분기는 정정·지연 제출이 있어 매주 다시 받는다
-            if k not in cache or (recent and weekly):
-                rows = _fetch_report(key, corp_list, y, reprt)
-                cache[k] = _summarize(rows)
-                log(f"  DART {y} {reprt}: {len(cache[k])}개사")
-            summaries[(y, q)] = cache[k]
-    write_json("_dart_reports.json", cache)
+            recent = (y, q) >= periods[-3]          # 최근 3개 분기는 정정·지연 제출이 있어 일주일마다 다시 받는다
+            stale = recent and datetime.strptime(stamp.get(k, "20000101"), "%Y%m%d").toordinal() <= week_ago
+            if k not in cache or stale:
+                need.append((0 if k not in cache else 1, -y, -q, y, reprt, k))
+    # 없는 보고서 먼저, 최근 것부터
+    for _, _, _, y, reprt, k in sorted(need)[:MAX_NEW_REPORTS]:
+        t0 = time.time()
+        cache[k] = _summarize(_fetch_report(key, corp_list, y, reprt))
+        stamp[k] = today.strftime("%Y%m%d")
+        write_json("_dart_reports.json", cache)         # 보고서마다 바로 저장 (중간에 끊겨도 유지)
+        write_json("_dart_stamp.json", stamp)
+        log(f"  DART {y} {reprt}: {len(cache[k])}개사 ({time.time() - t0:.0f}초)")
+    if len(need) > MAX_NEW_REPORTS:
+        log(f"  DART 남은 보고서 {len(need) - MAX_NEW_REPORTS}개는 다음 실행에서 받습니다")
+    summaries = {}
+    for y in years:
+        for reprt, q in REPORTS:
+            if f"{y}_{reprt}" in cache:
+                summaries[(y, q)] = cache[f"{y}_{reprt}"]
 
     def cum(code: str, y: int, q: int, k: str) -> float | None:
         """y년 q분기까지의 누적 금액. 분·반기 보고서는 누적(thstrm_add_amount)을, 없으면 당기 금액을 쓴다."""
