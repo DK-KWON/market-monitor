@@ -57,7 +57,7 @@ def run_daily(today: str):
     sources.save_panel(panel)
 
     sectors = read_json("_wics.json", {})
-    if not sectors.get("map") or sectors.get("asof", "")[:6] != today[:6] or now_kst().weekday() == 0:
+    if len(sectors.get("map") or {}) < 100 or sectors.get("asof", "")[:6] != today[:6] or now_kst().weekday() == 0:
         try:
             sectors = {"asof": today, "map": sources.wics_sectors(panel["close"].index.max().strftime("%Y%m%d"))}
             write_json("_wics.json", sectors)

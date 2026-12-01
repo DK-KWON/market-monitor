@@ -121,8 +121,7 @@ def krx_index_history(years: int = 3) -> dict:
 WICS_L1 = ["G10", "G15", "G20", "G25", "G30", "G35", "G40", "G45", "G50", "G55"]
 
 
-def wics_sectors(date: str) -> dict[str, str]:
-    """{종목코드: 섹터명}. WICS 대분류 10개 기준."""
+def _wics_day(date: str) -> dict[str, str]:
     out = {}
     for sec in WICS_L1:
         url = f"https://www.wiseindex.com/Index/GetIndexComponets?ceil_yn=0&dt={date}&sec_cd={sec}"
@@ -133,6 +132,20 @@ def wics_sectors(date: str) -> dict[str, str]:
             out[str(it["CMP_CD"]).zfill(6)] = name
         time.sleep(0.3)
     return out
+
+
+def wics_sectors(date: str) -> dict[str, str]:
+    """{종목코드: 섹터명}. WICS 대분류 10개 기준.
+    WICS 는 당일 분류가 늦게 올라오므로, 비어 있으면 최근 영업일로 하루씩 거슬러 찾는다."""
+    d = datetime.strptime(date, "%Y%m%d")
+    for _ in range(8):
+        if d.weekday() < 5:
+            out = _wics_day(d.strftime("%Y%m%d"))
+            if out:
+                log(f"WICS 분류 {d:%Y-%m-%d} 기준 {len(out)}종목")
+                return out
+        d -= timedelta(days=1)
+    raise RuntimeError("최근 8일 안에 WICS 분류를 찾지 못함")
 
 
 # ───────────────────────── 매크로 ─────────────────────────
