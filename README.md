@@ -31,7 +31,7 @@ collector/   파이썬 수집기 (run.py 가 진입점)
   build.py     수익률·RS·섹터·시장폭 계산
   signals.py   수정주가 보정, 보통주 필터, 시장 국면, VCP, 종목 차트
   fundamentals.py  KRX 밸류 + OpenDART 분기 실적·재무
-  us.py        미국: Yahoo Finance 가격, SEC EDGAR 실적
+  us.py        미국: Yahoo Finance 가격·실적
   demo.py      가짜 데이터 (미리보기용)
 site/        정적 사이트 (index.html, app.js, style.css, config.js)
 worker/      Cloudflare Worker (실시간 시세 중계)
@@ -102,4 +102,4 @@ Worker 가 응답을 엣지에 15초 캐시하므로 방문자가 많아도 KIS 
 - **종목 차트**: 패널에 시가·고가·저가를 함께 저장하고 `data/charts/{종목코드}.json`(최근 260거래일, 수정주가 기준)을 만듭니다. 차트는 [Lightweight Charts](https://github.com/tradingview/lightweight-charts)(Apache 2.0)로 그립니다.
 - **종목 필터**: 우선주(코드 끝자리가 0이 아니거나 이름이 '…우'), 스팩을 RS·시장폭·섹터 계산에서 뺍니다.
 - **참고한 방법론**: 시장 국면과 VCP는 IBD(William O'Neil)·Mark Minervini의 방법론과 [tradermonty/claude-trading-skills](https://github.com/tradermonty/claude-trading-skills)(MIT)의 Market Breadth Analyzer · Distribution Day Monitor · FTD Detector · Exposure Coach · VCP Screener 아이디어를 국내 일별 데이터에 맞게 단순화해 새로 구현했습니다. 기준값은 `collector/signals.py` 맨 위 상수에서 바꿀 수 있습니다. 모두 규칙 기반 참고치이며 투자 권유가 아닙니다.
-- **미국 데이터**: 가격은 Yahoo Finance(yfinance, 비공식)라 막히는 날이 있을 수 있고, 그때는 직전 데이터를 그대로 씁니다. 실적은 SEC EDGAR XBRL frames API로 매주 월요일에 갱신하며, PER·시총은 최근 4분기 EPS·순이익으로 근사합니다.
+- **미국 데이터**: 가격은 Yahoo Finance(yfinance, 비공식)라 막히는 날이 있을 수 있고, 그때는 직전 데이터를 그대로 씁니다. 실적도 Yahoo Finance 분기 재무제표(최근 4~5분기)를 하루 120종목씩 나눠 받아 약 5일마다 한 바퀴 갱신합니다(SEC EDGAR는 GitHub Actions IP를 차단). PER·시총은 최근 4분기 EPS·순이익으로 근사합니다.

@@ -1,13 +1,12 @@
 """미국 시장: S&P 500 + 나스닥 100 종목, 주요 지수, 섹터 ETF.
 
 - 가격: Yahoo Finance (yfinance, 수정주가). 비공식이라 막히면 직전 데이터를 그대로 쓴다.
-- 실적: SEC EDGAR XBRL frames API (무료, 키 불필요). 분기 매출·영업이익·순이익·EPS·자본.
+- 실적: Yahoo Finance 분기 손익계산서·재무상태표 (최근 4~5분기). 하루 120종목씩 나눠 받는다.
 """
 from __future__ import annotations
 
 import io
 import time
-from datetime import datetime
 
 import numpy as np
 import pandas as pd
@@ -15,7 +14,8 @@ import requests
 
 from common import PANEL, log, now_kst, read_json, write_json
 
-UA = {"User-Agent": "Dongkyu Kwon dongkyu5326@naver.com", "Accept-Encoding": "gzip, deflate"}   # SEC 는 이름·연락처가 담긴 User-Agent 를 요구
+UA = {"User-Agent": "Mozilla/5.0 (market-monitor)"}
+N_Q = 8
 INDICES = {"S&P 500": "^GSPC", "나스닥": "^IXIC", "다우": "^DJI", "러셀 2000": "^RUT"}
 SECTOR_ETF = {"XLK": "기술", "XLC": "커뮤니케이션", "XLY": "경기소비재", "XLP": "필수소비재", "XLV": "헬스케어",
               "XLF": "금융", "XLI": "산업재", "XLE": "에너지", "XLB": "소재", "XLU": "유틸리티", "XLRE": "부동산",
@@ -122,120 +122,70 @@ def load_or_download(tickers: list[str]) -> dict[str, pd.DataFrame]:
             if (p / f"{f}.parquet").exists()}
 
 
-# ───────────────────────── SEC EDGAR 실적 ─────────────────────────
-CONCEPTS = {
-    "rev": ["Revenues", "RevenueFromContractWithCustomerExcludingAssessedTax", "SalesRevenueNet",
-            "RevenuesNetOfInterestExpense"],
-    "op": ["OperatingIncomeLoss"],
-    "ni": ["NetIncomeLoss"],
-    "eps": ["EarningsPerShareDiluted"],
-}
-N_Q = 8
+# ───────────────────────── 실적 (Yahoo Finance) ─────────────────────────
+# SEC EDGAR 는 GitHub Actions(클라우드) IP 를 403 으로 막아서 쓰지 않는다.
+FIN_BATCH = 120          # 하루에 새로 받는 종목 수 (나머지는 캐시) → 약 5일이면 전체가 한 바퀴 갱신
+ROWS = {"rev": ["Total Revenue", "Operating Revenue"], "op": ["Operating Income", "Total Operating Income As Reported"],
+        "ni": ["Net Income", "Net Income Common Stockholders"], "eps": ["Diluted EPS", "Basic EPS"]}
+EQUITY = ["Stockholders Equity", "Common Stock Equity", "Total Equity Gross Minority Interest"]
 
 
-def _frame(concept: str, unit: str, period: str) -> dict[int, float]:
-    url = f"https://data.sec.gov/api/xbrl/frames/us-gaap/{concept}/{unit}/{period}.json"
-    for attempt in range(3):
-        try:
-            r = requests.get(url, headers=UA, timeout=60)
-            if r.status_code == 404:
-                return {}
-            r.raise_for_status()
-            return {int(x["cik"]): float(x["val"]) for x in r.json().get("data", [])}
-        except Exception as e:  # noqa: BLE001
-            if attempt == 2:
-                log(f"  EDGAR {concept} {period} 실패: {e}")
-            time.sleep(1 + attempt)
-    return {}
+def _one(ticker: str) -> dict | None:
+    import yfinance as yf
 
-
-def _quarters(today: datetime) -> list[tuple[int, int]]:
-    """최근 마감된 분기부터 N_Q 개, 오래된 순. 분기 실적은 마감 후 약 45일 뒤에 다 모인다."""
-    y, q = today.year, (today.month - 1) // 3 + 1
-    q -= 1
-    if q == 0:
-        y, q = y - 1, 4
-    out = []
-    for _ in range(N_Q):
-        out.append((y, q))
-        y, q = (y, q - 1) if q > 1 else (y - 1, 4)
-    return out[::-1]
-
-
-def edgar_financials(tickers: list[str], ciks: dict[str, int] | None = None) -> dict[str, dict]:
-    """{티커: {"q": [...], "rev", "op", "ni" (백만달러), "eps": [...], "equity"}}. 매주 월요일 또는 캐시 없을 때만.
-    티커→CIK 는 S&P 500 목록의 CIK 열을 쓰고, 가능하면 SEC 전체 목록으로 보충한다."""
-    cached = read_json("_us_fin.json", {})
-    today = now_kst()
-    if cached.get("data") and today.weekday() != 0:
-        return cached["data"]
-    t2c = {t: c for t, c in (ciks or {}).items() if c}
+    tk = yf.Ticker(ticker)
+    inc = tk.quarterly_income_stmt
+    if inc is None or inc.empty:
+        return None
+    cols = sorted(inc.columns)[-N_Q:]                      # 오래된 분기부터
+    row = {"q": [f"{str(d.year)[2:]}.{(d.month - 1) // 3 + 1}Q" for d in cols]}
+    for k, names in ROWS.items():
+        name = next((n for n in names if n in inc.index), None)
+        vals = []
+        for d in cols:
+            v = inc.at[name, d] if name else None
+            v = float(v) if v is not None and pd.notna(v) else None
+            vals.append(round(v, 2) if k == "eps" and v is not None else (round(v / 1e6, 1) if v is not None else None))
+        row[k] = vals
     try:
-        r = requests.get("https://www.sec.gov/files/company_tickers.json", headers=UA, timeout=60)
-        if r.status_code == 200:
-            for v in r.json().values():
-                t2c.setdefault(v["ticker"].replace(".", "-"), int(v["cik_str"]))
-        else:
-            log(f"SEC 티커 목록 HTTP {r.status_code} → S&P 500 목록의 CIK 만 사용 ({len(t2c)}개)")
-    except Exception as e:  # noqa: BLE001
-        log(f"SEC 티커 목록 실패 → S&P 500 목록의 CIK 만 사용: {e}")
-    if not t2c:
-        return cached.get("data", {})
-    probe = requests.get("https://data.sec.gov/api/xbrl/frames/us-gaap/NetIncomeLoss/USD/CY2025Q1.json", headers=UA, timeout=60)
-    if probe.status_code != 200:
-        log(f"EDGAR frames HTTP {probe.status_code} → 미국 실적 건너뜀")
-        return cached.get("data", {})
-    qs = _quarters(today)
-    years = sorted({y for y, _ in qs})
-    frames: dict[tuple, dict[int, float]] = {}
-    for k, names in CONCEPTS.items():
-        unit = "USD-per-shares" if k == "eps" else "USD"
-        for y, q in qs:
-            merged: dict[int, float] = {}
-            for c in names:   # 앞의 개념이 우선, 없는 회사만 다음 개념으로 채운다
-                for cik, v in _frame(c, unit, f"CY{y}Q{q}").items():
-                    merged.setdefault(cik, v)
-                time.sleep(0.12)
-            frames[(k, y, q)] = merged
-        for y in years:
-            merged = {}
-            for c in names:
-                for cik, v in _frame(c, unit, f"CY{y}").items():
-                    merged.setdefault(cik, v)
-                time.sleep(0.12)
-            frames[(k, y, "FY")] = merged
-    eq = {}
-    for y, q in reversed(qs):
-        eq = _frame("StockholdersEquity", "USD", f"CY{y}Q{q}I")
-        if len(eq) > 1000:
-            break
+        bs = tk.quarterly_balance_sheet
+        name = next((n for n in EQUITY if bs is not None and n in bs.index), None)
+        if name:
+            v = bs.loc[name].dropna()
+            if len(v):
+                row["equity"] = round(float(v.sort_index().iloc[-1]) / 1e6, 1)
+    except Exception:  # noqa: BLE001
+        pass
+    return row
 
-    out = {}
-    for t in tickers:
-        cik = t2c.get(t)
-        if cik is None:
-            continue
-        row = {"q": [f"{str(y)[2:]}.{q}Q" for y, q in qs]}
-        for k in CONCEPTS:
-            arr = []
-            for y, q in qs:
-                v = frames[(k, y, q)].get(cik)
-                if v is None and q == 4 and k != "eps":   # 4분기 단독이 없으면 연간 - 1~3분기
-                    fy = frames[(k, y, "FY")].get(cik)
-                    parts = [frames[(k, y, qq)].get(cik) for qq in (1, 2, 3)]
-                    if fy is not None and all(p is not None for p in parts):
-                        v = fy - sum(parts)
-                if v is not None and k != "eps":
-                    v = round(v / 1e6, 1)
-                arr.append(v)
-            row[k] = arr
-        if eq.get(cik) is not None:
-            row["equity"] = round(eq[cik] / 1e6, 1)
-        if any(x is not None for x in row["rev"] + row["ni"]):
-            out[t] = row
-    write_json("_us_fin.json", {"date": today.strftime("%Y%m%d"), "data": out})
-    log(f"EDGAR 실적: {len(out)}개사")
-    return out
+
+def us_financials(tickers: list[str]) -> dict[str, dict]:
+    """{티커: {"q": [...], "rev", "op", "ni" (백만달러), "eps": [...], "equity"}}.
+    매일 FIN_BATCH 종목만 새로 받고(오래된 것부터), 나머지는 캐시를 쓴다."""
+    cache = read_json("_us_fin.json", {}).get("data", {})
+    today = now_kst().strftime("%Y%m%d")
+    order = sorted(tickers, key=lambda t: cache.get(t, {}).get("updated", ""))
+    todo = [t for t in order if cache.get(t, {}).get("updated", "") < today][:FIN_BATCH]
+    ok = fail = 0
+    for t in todo:
+        try:
+            row = _one(t)
+            if row:
+                row["updated"] = today
+                cache[t] = row
+                ok += 1
+            else:
+                cache.setdefault(t, {})["updated"] = today   # 데이터 없는 종목도 다음 순번으로 미룬다
+        except Exception as e:  # noqa: BLE001
+            fail += 1
+            if "Rate" in type(e).__name__ or "Too Many" in str(e):
+                log(f"  야후 실적 호출 제한 → 오늘은 여기까지 ({ok}개 받음)")
+                break
+        time.sleep(0.6)
+    write_json("_us_fin.json", {"date": today, "data": cache})
+    have = {t: v for t, v in cache.items() if v.get("rev")}
+    log(f"미국 실적: 오늘 {ok}개 갱신 (실패 {fail}), 보유 {len(have)}개")
+    return have
 
 
 def valuation(fin: dict, price: float | None) -> dict:
@@ -298,8 +248,7 @@ def build(signals, build_mod) -> dict:
     c = close[tick]
     vol = px["volume"].reindex(columns=tick)
     value = c * vol   # 달러 거래대금. build_stocks 는 1e8 로 나누므로 cap·val20 은 '억달러' 단위가 된다
-    ciks = dict(zip(uni["ticker"], uni["cik"])) if "cik" in uni else {}
-    fin = edgar_financials(tick, {t: int(c) for t, c in ciks.items() if pd.notna(c)})
+    fin = us_financials(tick)
     caps = {}
     for t in tick:
         v = valuation(fin.get(t), float(c[t].dropna().iloc[-1]) if c[t].notna().any() else None)

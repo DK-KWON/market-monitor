@@ -359,7 +359,7 @@ async function renderStock(v, params) {
 function companyInfo(v, r, fin) {
   const us_ = isUS(r);
   v.append(h("h2", { class: "sec-h" }, "기업 정보"));
-  if (!fin) return v.append(h("div", { class: "card" }, h("div", { class: "empty" }, us_ ? "SEC 실적 데이터가 없는 종목입니다." : "실적 데이터가 없습니다. OpenDART 키를 등록하면 분기 실적·재무가 표시됩니다.")));
+  if (!fin) return v.append(h("div", { class: "card" }, h("div", { class: "empty" }, us_ ? "아직 실적을 받지 못한 종목입니다. 미국 실적은 하루 120종목씩 채워집니다." : "실적 데이터가 없습니다. OpenDART 키를 등록하면 분기 실적·재무가 표시됩니다.")));
   const val = fin.val || {};
   const unit = us_ ? "백만달러" : "억원";
   const money = (x) => (isNum(x) ? (us_ ? `$${fmt(x)}M` : eok(x)) : "–");
@@ -377,8 +377,8 @@ function companyInfo(v, r, fin) {
 
   if (!fin.q || !fin.rev) return;
   const g = h("div", { class: "grid g2" });
-  const revCard = card("분기 매출액", unit, us_ ? "SEC EDGAR" : "OpenDART");
-  const opCard = card("분기 영업이익", unit, us_ ? "SEC EDGAR" : "OpenDART");
+  const revCard = card("분기 매출액", unit, us_ ? "Yahoo Finance" : "OpenDART");
+  const opCard = card("분기 영업이익", unit, us_ ? "Yahoo Finance" : "OpenDART");
   const e1 = h("div", { class: "chart", style: { height: "220px" } }), e2 = h("div", { class: "chart", style: { height: "220px" } });
   revCard.body.append(e1); opCard.body.append(e2); g.append(revCard.el, opCard.el); v.append(g);
   requestAnimationFrame(() => { colChart(e1, fin.q, fin.rev, false); colChart(e2, fin.q, fin.op, true); });
@@ -389,7 +389,7 @@ function companyInfo(v, r, fin) {
   v.append(h("div", { class: "card" }, table(rowsT, [{ k: "q", t: "분기", l: true }, { k: "rev", t: `매출액 (${unit})`, f: (x) => fmt(x.rev) },
     { k: "op", t: "영업이익", f: (x) => fmt(x.op), cls: (x) => sgn(x.op) }, { k: "opm", t: "영업이익률", f: (x) => (isNum(x.opm) ? `${fmt(x.opm, 1)}%` : "–") },
     { k: "ni", t: "순이익", f: (x) => fmt(x.ni), cls: (x) => sgn(x.ni) }, pctCol("ry", "매출 YoY", 50), pctCol("oy", "영업이익 YoY", 100)], { sortKey: null }),
-  h("div", { class: "hint" }, `${us_ ? "SEC EDGAR XBRL(분기 보고서·연간에서 4분기 역산)" : "OpenDART 주요계정(연결 우선, 4분기는 연간에서 1~3분기를 빼서 계산)"} · 자산 ${money(fin.assets)} · 부채 ${money(fin.liab)} · 자본 ${money(fin.equity)}`)));
+  h("div", { class: "hint" }, `${us_ ? "Yahoo Finance 분기 손익계산서(최근 4~5분기)" : "OpenDART 주요계정(연결 우선, 4분기는 연간에서 1~3분기를 빼서 계산)"} · 자산 ${money(fin.assets)} · 부채 ${money(fin.liab)} · 자본 ${money(fin.equity)}`)));
 }
 
 /** 분기 막대 (값이 음수면 하락색) */
@@ -442,7 +442,7 @@ async function renderUS(v) {
       { k: "rs_chg", t: "RS 1주", f: (x) => (isNum(x.rs_chg) ? `${x.rs_chg > 0 ? "+" : ""}${fmt(x.rs_chg)}` : "–"), cls: (x) => sgn(x.rs_chg) },
       pctCol("r3m", "3개월", 30), pctCol("hi52", "52주 고점비", 30), pctCol("ma200", "200일선 이격", 30),
       { k: "per", t: "PER", f: (x) => (isNum(x.per) ? fmt(x.per, 1) : "–") }, { k: "cap", t: "시총", f: (x) => usd(x.cap) }], { sortKey: "rs", limit: 600 }),
-    h("div", { class: "hint" }, "종목명을 누르면 차트·실적을 볼 수 있습니다. 가격: Yahoo Finance(수정주가) · 실적: SEC EDGAR · PER·시총은 최근 4분기 EPS·순이익으로 근사."));
+    h("div", { class: "hint" }, "종목명을 누르면 차트·실적을 볼 수 있습니다. 가격·실적: Yahoo Finance · PER·시총은 최근 4분기 EPS·순이익으로 근사."));
     v.append(h("div", { class: "grid" }, top.el));
   }
 }
