@@ -104,7 +104,7 @@ def update_panel(panel: dict[str, pd.DataFrame], today: str, backfill_days: int 
 
 
 def krx_index_history(years: int = 3) -> dict:
-    """KOSPI(1001)·KOSDAQ(2001) 지수 종가 이력."""
+    """KOSPI(1001)·KOSDAQ(2001) 지수 종가·거래대금 이력. 거래대금은 분배일 계산에 쓴다."""
     from pykrx import stock
 
     end = now_kst().strftime("%Y%m%d")
@@ -112,7 +112,8 @@ def krx_index_history(years: int = 3) -> dict:
     out = {}
     for name, code in (("KOSPI", "1001"), ("KOSDAQ", "2001")):
         df = stock.get_index_ohlcv_by_date(start, end, code)
-        out[name] = {"d": [x.strftime("%Y-%m-%d") for x in df.index], "v": df["종가"].astype(float).tolist()}
+        out[name] = {"d": [x.strftime("%Y-%m-%d") for x in df.index], "v": df["종가"].astype(float).tolist(),
+                     "a": df["거래대금"].astype(float).tolist() if "거래대금" in df else []}
         time.sleep(0.4)
     return out
 

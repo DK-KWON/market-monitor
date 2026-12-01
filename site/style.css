@@ -91,6 +91,20 @@ tr.click { cursor: pointer; }
 .rs { display: inline-block; min-width: 30px; padding: 1px 6px; border-radius: 4px; font-weight: 600; text-align: center; font-family: "IBM Plex Mono", monospace; }
 .hint { color: var(--text-3); font-size: 12px; margin-top: 8px; }
 
+/* 시장 국면 */
+.kpi .v.sm { font-size: 18px; }
+.pill { display: inline-block; font-size: 12px; font-weight: 700; padding: 1px 9px; border-radius: 99px; background: var(--chip); color: var(--text-2); }
+.pill.on { background: var(--up-bg); color: var(--up); }
+.pill.off { background: var(--down-bg); color: var(--down); }
+.comp { display: flex; flex-direction: column; gap: 10px; }
+.comp-row { display: grid; grid-template-columns: 170px 1fr 36px; gap: 12px; align-items: center; font-size: 13px; color: var(--text-2); }
+.comp-row b { text-align: right; color: var(--text); font-family: "IBM Plex Mono", monospace; font-weight: 600; }
+.comp-bar { height: 8px; border-radius: 4px; background: var(--chip); overflow: hidden; }
+.comp-bar i { display: block; height: 100%; background: var(--series); border-radius: 4px; }
+.method { margin: -4px 0 16px; color: var(--text-3); font-size: 12px; }
+.method summary { cursor: pointer; }
+.method ul { margin: 8px 0 0; padding-left: 18px; line-height: 1.7; }
+.lede { color: var(--text-2); font-size: 13px; line-height: 1.7; margin: -6px 0 16px; max-width: 900px; }
 .empty { color: var(--text-3); padding: 24px; text-align: center; }
 
 .foot { border-top: 1px solid var(--line); max-width: none; color: var(--text-3); font-size: 12px; }
@@ -105,4 +119,6 @@ tr.click { cursor: pointer; }
   #nav { order: 5; width: 100%; }
   .chart { height: 220px; }
   .q { min-width: 124px; }
+  .comp-row { grid-template-columns: 1fr 36px; }
+  .comp-bar { grid-column: 1 / -1; grid-row: 2; }
 }

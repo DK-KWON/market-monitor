@@ -16,6 +16,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import build  # noqa: E402
+import signals  # noqa: E402
 import sources  # noqa: E402
 from common import OUT, ROOT, STORE, env, log, now_kst, read_json, write_json  # noqa: E402
 
@@ -64,7 +65,17 @@ def run_daily(today: str):
         except Exception as e:  # noqa: BLE001
             log(f"WICS 실패 → 이전 분류 사용: {e}")
 
-    stocks = build.build_stocks(panel, info, sectors.get("map", {}))
+    # 수정주가 보정 + 보통주만
+    adj, events = signals.adjust_close(panel["close"], panel["mcap"])
+    if events:
+        log(f"수정주가 보정: {len(events)}건 (예: {events[-1]})")
+    write_json("_events.json", events)
+    names = info.get("names", {})
+    keep = [c for c in adj.columns if signals.is_common(c, names.get(c, ""))]
+    log(f"보통주 필터: {adj.shape[1]} → {len(keep)}종목")
+    clean = {"close": adj[keep], "value": panel["value"].reindex(columns=keep), "mcap": panel["mcap"].reindex(columns=keep)}
+
+    stocks = build.build_stocks(clean, info, sectors.get("map", {}))
     sector = build.build_sectors(stocks)
     try:
         index_hist = sources.krx_index_history()
@@ -78,6 +89,12 @@ def run_daily(today: str):
     write_json("stocks.json", {"asof": asof, "rows": stocks})
     write_json("sector.json", sector)
     write_json("market.json", market)
+    regime = signals.build_regime(clean["close"], index_hist)
+    if regime:
+        write_json("regime.json", regime)
+    vcp = signals.build_vcp(clean["close"], clean["value"], stocks)
+    write_json("vcp.json", vcp)
+    log(f"시장 국면 {regime.get('score')} / {regime.get('exposure', {}).get('label')}, VCP 후보 {len(vcp['rows'])}종목")
     log(f"일별 데이터 완료: {len(stocks)}종목, 기준일 {asof}")
 
 

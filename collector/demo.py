@@ -5,36 +5,74 @@ import numpy as np
 import pandas as pd
 
 import build
+import signals
 from common import now_kst, write_json
 
 SECTORS = ["IT", "산업재", "소재", "금융", "건강관리", "경기관련소비재", "커뮤니케이션서비스", "필수소비재", "에너지", "유틸리티"]
 
 
+def _vcp_path(rng, days: int) -> np.ndarray:
+    """VCP 모양 예시 경로: 1년 상승 후 진폭이 18% → 10% → 5% 로 줄어드는 횡보."""
+    up = np.cumsum(rng.normal(0.0035, 0.012, days - 60))
+    base = up[-1]
+    segs = []
+    for depth in (0.18, 0.10, 0.05):
+        t = np.linspace(0, np.pi, 20)
+        segs.append(base + np.log(1 - depth * np.sin(t)))
+    return np.exp(np.concatenate([up, *segs]))
+
+
 def run(n_stocks: int = 600, days: int = 300, seed: int = 7):
     rng = np.random.default_rng(seed)
     dates = pd.bdate_range(end=now_kst().date(), periods=days)
-    codes = [f"{100000 + i * 37:06d}" for i in range(n_stocks)]
+    codes = [f"{100000 + i * 10:06d}" for i in range(n_stocks)]
     sec_of = {c: SECTORS[min(int(rng.exponential(2.5)), 9)] for c in codes}
     drift = {s: rng.normal(0.0004, 0.0008) for s in SECTORS}
     rets = np.column_stack([rng.normal(drift[sec_of[c]], rng.uniform(0.012, 0.035), days) for c in codes])
     close = pd.DataFrame(1000 * rng.lognormal(3, 1, n_stocks) * np.exp(np.cumsum(rets, axis=0)), index=dates, columns=codes)
-    shares = rng.lognormal(17, 1.2, n_stocks)
+    names = {c: f"예시종목{i + 1:03d}" for i, c in enumerate(codes)}
+    # VCP 예시 3종목
+    for k, c in enumerate(codes[:3]):
+        close[c] = 20000 * (k + 1) * _vcp_path(rng, days)
+    shares = pd.DataFrame(np.tile(rng.lognormal(17, 1.2, n_stocks), (days, 1)), index=dates, columns=codes)
+    # 액면분할 예시: 10번째 종목이 200일째에 1:5 분할
+    c = codes[10]
+    close.loc[dates[200]:, c] /= 5
+    shares.loc[dates[200]:, c] *= 5
+    names[c] = "예시분할종목"
+    # 걸러져야 할 종목: 우선주 2, 스팩 1
+    for code, nm in (("100005", "예시종목001우"), ("100007", "예시종목002우B"), ("100020", "예시제1호스팩")):
+        if code in close:
+            continue
+        close[code] = close[codes[0]] * 0.6
+        shares[code] = 1e6
+        names[code] = nm
+        sec_of[code] = "IT"
     mcap = close * shares
-    value = mcap * rng.uniform(0.002, 0.02, (days, n_stocks))
+    value = mcap * rng.uniform(0.002, 0.02, close.shape)
+    value[codes[:3]] *= np.r_[np.ones(days - 10), np.full(10, 0.5)][:, None]   # VCP 예시는 최근 거래대금 감소
     panel = {"close": close.round(0), "value": value, "mcap": mcap}
-    info = {"markets": {c: ("KOSPI" if i % 3 else "KOSDAQ") for i, c in enumerate(codes)},
-            "names": {c: f"예시종목{i + 1:03d}" for i, c in enumerate(codes)}}
+    info = {"markets": {c: ("KOSPI" if i % 3 else "KOSDAQ") for i, c in enumerate(close.columns)}, "names": names}
 
-    stocks = build.build_stocks(panel, info, sec_of)
+    adj, events = signals.adjust_close(panel["close"], panel["mcap"])
+    keep = [c for c in adj.columns if signals.is_common(c, names.get(c, ""))]
+    clean = {"close": adj[keep], "value": panel["value"][keep], "mcap": panel["mcap"][keep]}
+    print(f"수정주가 이벤트 {len(events)}건 {events[:2]}, 보통주 {len(keep)}/{adj.shape[1]}")
+
+    stocks = build.build_stocks(clean, info, sec_of)
     sector = build.build_sectors(stocks)
 
     d3 = pd.bdate_range(end=now_kst().date(), periods=750)
     walk = lambda base, vol: (base * np.exp(np.cumsum(rng.normal(0.0003, vol, len(d3))))).round(2).tolist()  # noqa: E731
     ds = [d.strftime("%Y-%m-%d") for d in d3]
-    index = {"KOSPI": {"d": ds, "v": walk(2500, 0.011)}, "KOSDAQ": {"d": ds, "v": walk(800, 0.014)}}
+    amt = lambda: (rng.lognormal(0, 0.25, len(d3)) * 1e13).round(-8).tolist()  # noqa: E731
+    index = {"KOSPI": {"d": ds, "v": walk(2500, 0.011), "a": amt()}, "KOSDAQ": {"d": ds, "v": walk(800, 0.014), "a": amt()}}
     market = build.build_market(stocks, index)
     asof = dates[-1].strftime("%Y-%m-%d")
     market["asof"] = sector["asof"] = asof
+    regime = signals.build_regime(clean["close"], index)
+    vcp = signals.build_vcp(clean["close"], clean["value"], stocks)
+    print(f"국면 점수 {regime['score']:.1f} {regime['exposure']}, 분배일 {[len(x) for x in regime['distribution'].values()]}, FTD {regime['ftd']['state']}, VCP {len(vcp['rows'])}")
 
     def series(base, vol, unit, src):
         return {"d": ds, "v": (base + np.cumsum(rng.normal(0, vol, len(d3)))).round(3).tolist(), "unit": unit, "src": src}
@@ -53,5 +91,7 @@ def run(n_stocks: int = 600, days: int = 300, seed: int = 7):
     write_json("sector.json", sector)
     write_json("market.json", market)
     write_json("macro.json", macro)
+    write_json("regime.json", regime)
+    write_json("vcp.json", vcp)
     write_json("meta.json", {"generated": now_kst().strftime("%Y-%m-%d %H:%M"), "slot": "demo", "demo": True})
     print(f"데모 데이터 생성 완료: {len(stocks)}종목, {len(sector['rows'])}섹터")

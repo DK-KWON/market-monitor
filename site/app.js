@@ -190,12 +190,76 @@ function setTheme(t) {
   route();
 }
 
+/* ───────── 시장 국면 카드 ───────── */
+const md = (d) => (d ? d.slice(5).replace("-", "/") : "");
+function regimeCard(v, rg) {
+  const ex = rg.exposure || {};
+  const dd = rg.distribution || {};
+  const ftd = rg.ftd || {};
+  const diff = isNum(rg.score_1w) ? rg.score - rg.score_1w : null;
+  const tone = rg.score >= 60 ? "up" : rg.score < 40 ? "down" : "";
+  const kp = h("div", { class: "grid g4 regime" },
+    h("div", { class: "card kpi" }, h("div", { class: "l" }, "시장 체력 점수 (0~100)"),
+      h("div", { class: `v ${tone}` }, fmt(rg.score)),
+      h("div", { class: "s" }, isNum(diff) ? `1주 전보다 ${diff > 0 ? "+" : ""}${fmt(diff)}` : "")),
+    h("div", { class: "card kpi" }, h("div", { class: "l" }, "권장 주식 비중 (규칙 기반)"),
+      h("div", { class: "v" }, ex.range ? `${ex.range[0]}~${ex.range[1]}%` : "–"),
+      h("div", { class: "s" }, h("span", { class: `pill ${ex.label === "공격" ? "on" : ex.label === "방어" ? "off" : ""}` }, ex.label || ""))),
+    h("div", { class: "card kpi" }, h("div", { class: "l" }, "분배일 (최근 25거래일)"),
+      h("div", { class: "v" }, Object.entries(dd).map(([k, x], i) => [i ? " · " : "", h("span", { class: x.length >= 5 ? "down" : "" }, `${x.length}`)])),
+      h("div", { class: "s" }, Object.keys(dd).join(" · "))),
+    h("div", { class: "card kpi" }, h("div", { class: "l" }, "팔로스루 데이 (KOSPI)"),
+      h("div", { class: `v sm ${ftd.state === "FTD 확인" ? "up" : ""}` }, ftd.state || "–"),
+      h("div", { class: "s" }, ftd.state === "FTD 확인" ? `${md(ftd.date)} +${ftd.gain}% · 저점 ${md(ftd.low)}` : ftd.detail || "")));
+  v.append(kp);
+
+  const g = h("div", { class: "grid g2" });
+  const comp = card("체력 점수 구성", "각 0~100, 단순 평균", "KRX 보통주");
+  comp.body.append(h("div", { class: "comp" }, Object.entries(rg.components || {}).map(([k, x]) =>
+    h("div", { class: "comp-row" }, h("span", {}, k),
+      h("div", { class: "comp-bar" }, h("i", { style: { width: `${isNum(x) ? x : 0}%` } })),
+      h("b", {}, isNum(x) ? fmt(x) : "–")))),
+  h("div", { class: "hint" }, (ex.notes || []).join(" · ")));
+  const hist = card("체력 점수 추이", "최근 6개월");
+  const el = h("div", { class: "chart", style: { height: "220px" } });
+  hist.body.append(el);
+  g.append(comp.el, hist.el);
+  v.append(g);
+  if (rg.history?.v?.length) requestAnimationFrame(() => lineChart(el, rg.history, { digits: 0 }));
+  v.append(h("details", { class: "method" }, h("summary", {}, "계산 방법"),
+    h("ul", {},
+      h("li", {}, "체력 점수: 200일선·50일선 위 종목 비율, 10일 평균 상승 종목 비율, 10일 신고가/(신고가+신저가), 최근 20거래일 중 KOSPI가 50·200일선 위에 있던 비율을 각각 0~100으로 만든 뒤 평균"),
+      h("li", {}, "분배일: 지수가 0.2% 이상 하락하고 거래대금이 전일보다 늘어난 날. 최근 25거래일 기준, 이후 지수가 5% 넘게 오르면 제외"),
+      h("li", {}, "팔로스루 데이: 고점 대비 8% 이상 조정 후 저점을 깨지 않은 반등 4일차 이후, 1.5% 이상 상승 + 거래대금 증가"),
+      h("li", {}, "권장 비중: 체력 점수로 기본 비중을 정하고 분배일(4회↑ −10%p, 6회↑ −20%p), FTD(+10%p), KOSPI 200일선 아래(최대 40%)로 조정"),
+      h("li", {}, "참고: IBD(오닐)·미너비니 방법론과 tradermonty/claude-trading-skills 의 Market Breadth·Distribution Day·FTD·Exposure Coach 아이디어를 국내 데이터에 맞게 단순화한 규칙 기반 참고치이며 투자 권유가 아닙니다"))));
+}
+
+/* ───────── 페이지: VCP 후보 ───────── */
+async function renderVCP(v) {
+  const d = await get("vcp.json");
+  if (!d) return v.append(h("div", { class: "empty" }, "데이터가 아직 없습니다."));
+  const r = d.rules || {};
+  v.append(h("h1", {}, "VCP 후보", h("small", {}, `기준일 ${d.asof} · ${d.rows.length}종목`)));
+  v.append(h("p", { class: "lede" }, `상승 추세(종가 > 50일 > 150일 > 200일선, 200일선 상승) 속에서 최근 ${r.segments * r.seg_len}거래일을 ${r.seg_len}일씩 ${r.segments}구간으로 나눴을 때 가격 진폭이 갈수록 줄고(마지막 ${r.last_max}% 이하), 최근 10일 거래대금이 50일 평균보다 ${Math.round((1 - r.dryup) * 100)}% 이상 줄어든 종목입니다. RS ${r.rs_min} 이상, 52주 고점 대비 ${r.from_high}% 이내만 봅니다.`));
+  if (!d.rows.length) return v.append(h("div", { class: "card" }, h("div", { class: "empty" }, "오늘은 조건을 모두 만족하는 종목이 없습니다.")));
+  v.append(h("div", { class: "card" }, table(d.rows, [nameCol, { k: "m", t: "시장", l: true }, { k: "s", t: "섹터", l: true },
+    { k: "p", t: "종가", f: (x) => fmt(x.p) }, { k: "rs", t: "RS", f: (x) => rsBadge(x.rs) },
+    { k: "depths", t: "구간 진폭", f: (x) => h("span", { class: "mono" }, x.depths.map((y) => `${y}%`).join(" → ")) },
+    { k: "dry", t: "거래대금 변화", f: (x) => pct(x.dry, 0), cls: () => "down" },
+    { k: "pivot", t: "피벗", f: (x) => fmt(x.pivot) },
+    { k: "to_pivot", t: "피벗까지", f: (x) => pct(x.to_pivot, 1) },
+    pctCol("hi52", "52주 고점비", 30), { k: "cap", t: "시총", f: (x) => eok(x.cap) }], { sortKey: null }),
+  h("div", { class: "hint" }, "종가만으로 계산한 근사치입니다. 피벗은 마지막 구간의 최고 종가이며, 실제 매수 판단 전에는 일봉 차트(고가·저가·거래량)로 패턴을 확인하세요. 투자 권유가 아닙니다.")));
+}
+
 /* ───────── 페이지: 시장 ───────── */
 const SPANS = { "1개월": 31, "3개월": 92, "6개월": 183, "1년": 366, "3년": 1100 };
 async function renderMarket(v) {
-  const [m, sec] = await Promise.all([get("market.json"), get("sector.json")]);
+  const [m, sec, rg] = await Promise.all([get("market.json"), get("sector.json"), get("regime.json")]);
   if (!m) return v.append(h("div", { class: "empty" }, "데이터가 아직 없습니다."));
   v.append(h("h1", {}, "시장 개요", h("small", {}, `기준일 ${m.asof}`)));
+  if (rg && isNum(rg.score)) regimeCard(v, rg);
 
   const span = UI.get("mk.span", "6개월");
   v.append(h("div", { class: "bar" }, seg(Object.keys(SPANS), span, (p) => { UI.set("mk.span", p); route(); })));
@@ -328,7 +392,7 @@ async function renderMacro(v) {
 }
 
 /* ───────── 라우터 ───────── */
-const PAGES = { market: renderMarket, sector: renderSector, rs: renderRS, macro: renderMacro };
+const PAGES = { market: renderMarket, sector: renderSector, rs: renderRS, vcp: renderVCP, macro: renderMacro };
 async function route() {
   const [id, qs] = (location.hash.slice(1) || "market").split("?");
   const page = PAGES[id] ? id : "market";
