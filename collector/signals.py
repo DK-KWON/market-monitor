@@ -14,21 +14,22 @@ import pandas as pd
 
 # ───────────────────────── 1. 수정주가 ─────────────────────────
 SPLIT_MIN = 1.15        # 상장주식수가 하루에 15% 넘게 바뀌고
-SPLIT_TOL = (0.7, 1.4)  # 주가가 거의 같은 비율로 반대로 움직였으면(가격×주식수 비율) 분할·병합·무상증자로 본다
+SPLIT_EXPLAIN = 0.5     # 주가가 그 변화의 절반 이상을 반대로 따라 움직였으면 분할·병합·무상증자로 본다
+                        # (유상증자 신주 상장·자사주 소각처럼 주가가 그대로인 날은 제외)
 
 
 def adjust_close(close: pd.DataFrame, mcap: pd.DataFrame) -> tuple[pd.DataFrame, list[dict]]:
     """액면분할·병합·무상증자로 생긴 가격 단절을 과거 쪽으로 보정한 종가.
 
     상장주식수 = 시가총액 ÷ 종가. 주식수가 r 배가 되면서 주가가 약 1/r 로 바뀐 날을 이벤트로 보고,
-    그 이전 가격을 모두 r 로 나눈다. 유상증자처럼 주가가 따라 움직이지 않은 경우는 건드리지 않는다.
+    그 이전 가격을 모두 r 로 나눈다. 유상증자 신주 상장·자사주 소각처럼 주가가 따라 움직이지 않은 경우는 건드리지 않는다.
     """
     close = close.sort_index()
     shares = (mcap.reindex_like(close) / close).replace([np.inf, -np.inf], np.nan)
     r = shares / shares.shift(1)                    # 주식수 변화 배율
     p = close / close.shift(1)                      # 가격 변화 배율
     prod = p * r                                    # 시가총액 변화 배율 (이벤트면 1 근처)
-    event = ((r > SPLIT_MIN) | (r < 1 / SPLIT_MIN)) & (prod >= SPLIT_TOL[0]) & (prod <= SPLIT_TOL[1])
+    event = ((r > SPLIT_MIN) | (r < 1 / SPLIT_MIN)) & (np.log(prod).abs() < SPLIT_EXPLAIN * np.log(r).abs())
     factor_step = r.where(event, 1.0).fillna(1.0)   # 이벤트일에만 r, 나머지 1
     # t 일 이후(t 제외)에 일어난 이벤트 배율의 곱 → 과거 가격을 이만큼 나눈다
     future = factor_step.iloc[::-1].cumprod().iloc[::-1].shift(-1).fillna(1.0)
@@ -207,6 +208,7 @@ VCP_SEGMENTS = 3         # 최근 60거래일을 20일씩 3구간으로 나눠
 VCP_SEG_LEN = 20
 VCP_LAST_MAX = 10.0      # 마지막 구간 진폭 10% 이하
 VCP_DRYUP = 0.8          # 최근 10일 거래대금이 50일 평균의 80% 이하
+VCP_LAST_MIN = 1.0       # 마지막 구간 진폭이 1% 미만이면 거래정지로 보고 제외
 
 
 def build_vcp(adj_close: pd.DataFrame, value: pd.DataFrame, stocks: list[dict]) -> dict:
@@ -233,9 +235,11 @@ def build_vcp(adj_close: pd.DataFrame, value: pd.DataFrame, stocks: list[dict]) 
         for k in range(VCP_SEGMENTS):
             part = seg.iloc[k * VCP_SEG_LEN:(k + 1) * VCP_SEG_LEN]
             depths.append(float((part.max() - part.min()) / part.max() * 100))
-        if not all(depths[i] > depths[i + 1] for i in range(len(depths) - 1)) or depths[-1] > VCP_LAST_MAX:
+        if not all(depths[i] > depths[i + 1] for i in range(len(depths) - 1)) or not VCP_LAST_MIN <= depths[-1] <= VCP_LAST_MAX:
             continue
         v = value[code].dropna() if code in value else pd.Series(dtype=float)
+        if len(v) < 10 or (v.iloc[-10:] <= 0).any():   # 최근 10일 중 거래 없는 날이 있으면 제외
+            continue
         dry = float(v.iloc[-10:].mean() / v.iloc[-50:].mean()) if len(v) >= 50 and v.iloc[-50:].mean() > 0 else None
         if dry is None or dry > VCP_DRYUP:
             continue
