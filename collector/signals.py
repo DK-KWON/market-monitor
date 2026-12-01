@@ -251,3 +251,41 @@ def build_vcp(adj_close: pd.DataFrame, value: pd.DataFrame, stocks: list[dict]) 
     return {"asof": adj_close.index[-1].strftime("%Y-%m-%d"), "rows": rows,
             "rules": {"rs_min": VCP_RS_MIN, "from_high": VCP_FROM_HIGH, "segments": VCP_SEGMENTS,
                       "seg_len": VCP_SEG_LEN, "last_max": VCP_LAST_MAX, "dryup": VCP_DRYUP}}
+
+
+# ───────────────────────── 5. 종목별 차트 데이터 ─────────────────────────
+CHART_DAYS = 260
+
+
+def build_charts(panel: dict, adj_close: pd.DataFrame, codes: list[str]) -> dict[str, dict]:
+    """종목별 일봉(수정주가 기준 시가·고가·저가·종가)과 거래대금(억원)."""
+    close = panel["close"].reindex(adj_close.index)
+    factor = (adj_close / close).iloc[-CHART_DAYS:]
+    idx = factor.index
+    get = lambda f: panel[f].reindex(index=idx) if not panel[f].empty else None  # noqa: E731
+    o, hi, lo, val = get("open"), get("high"), get("low"), get("value")
+    c = adj_close.iloc[-CHART_DAYS:]
+    dates = [d.strftime("%Y-%m-%d") for d in idx]
+    out = {}
+    for code in codes:
+        if code not in c:
+            continue
+        cc = c[code]
+        ok = cc.notna().to_numpy()
+        if ok.sum() < 5:
+            continue
+        f = factor[code]
+        def col(df):
+            if df is None or code not in df:
+                return None
+            x = (df[code] * f).to_numpy()
+            return [round(float(v), 1) if np.isfinite(v) and v > 0 else None for v in x[ok]]
+        row = {"d": [d for d, k in zip(dates, ok) if k], "c": [round(float(v), 1) for v in cc.to_numpy()[ok]]}
+        for k, df in (("o", o), ("h", hi), ("l", lo)):
+            v = col(df)
+            if v is not None and any(x is not None for x in v):
+                row[k] = v
+        if val is not None and code in val:
+            row["a"] = [round(float(v) / 1e8, 1) if np.isfinite(v) else None for v in val[code].to_numpy()[ok]]
+        out[code] = row
+    return out

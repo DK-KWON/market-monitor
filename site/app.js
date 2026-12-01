@@ -58,7 +58,11 @@ const UI = {
 
 /* ───────── 차트 ───────── */
 let charts = [];
-function disposeCharts() { charts.forEach((c) => c.dispose()); charts = []; }
+let stockChart = null;
+function disposeCharts() {
+  charts.forEach((c) => c.dispose()); charts = [];
+  if (stockChart) { stockChart.destroy(); stockChart = null; }
+}
 window.addEventListener("resize", () => charts.forEach((c) => c.resize()));
 
 function baseOpt() {
@@ -142,7 +146,7 @@ function table(rows, cols, { sortKey = null, desc = true, limit = 300, onRow = n
   draw();
   return wrap;
 }
-const nameCol = { k: "n", t: "종목", l: true, f: (r) => h("span", { class: "nm-cell" }, h("b", {}, r.n), h("span", {}, r.c)) };
+const nameCol = { k: "n", t: "종목", l: true, f: (r) => h("a", { class: "nm-cell", href: `#stock?c=${r.c}`, onclick: (e) => e.stopPropagation() }, h("b", {}, r.n), h("span", {}, r.c)) };
 const pctCol = (k, t, cap = 5) => ({ k, t, f: (r) => pct(r[k]), cls: (r) => sgn(r[k]), bg: (r) => heat(r[k], cap) });
 
 /* ───────── 실시간 띠 ───────── */
@@ -251,6 +255,72 @@ async function renderVCP(v) {
     { k: "to_pivot", t: "피벗까지", f: (x) => pct(x.to_pivot, 1) },
     pctCol("hi52", "52주 고점비", 30), { k: "cap", t: "시총", f: (x) => eok(x.cap) }], { sortKey: null }),
   h("div", { class: "hint" }, "종가만으로 계산한 근사치입니다. 피벗은 마지막 구간의 최고 종가이며, 실제 매수 판단 전에는 일봉 차트(고가·저가·거래량)로 패턴을 확인하세요. 투자 권유가 아닙니다.")));
+}
+
+/* ───────── 페이지: 종목 ───────── */
+async function renderStock(v, params) {
+  const st = await get("stocks.json");
+  if (!st) return v.append(h("div", { class: "empty" }, "데이터가 아직 없습니다."));
+  const byCode = Object.fromEntries(st.rows.map((r) => [r.c, r]));
+  const code = params.get("c") || UI.get("stk.c", st.rows[0]?.c);
+  const r = byCode[code];
+  if (!r) return v.append(h("div", { class: "empty" }, `종목 ${code} 을(를) 찾을 수 없습니다.`));
+  UI.set("stk.c", code);
+
+  // 종목 검색
+  const list = h("datalist", { id: "stk-list" }, st.rows.map((x) => h("option", { value: `${x.n} ${x.c}` })));
+  const go = (val) => { const m = /(\d{5}[0-9A-Z])\s*$/.exec(val.trim()) || /^(\d{5}[0-9A-Z])/.exec(val.trim()); const hit = m ? byCode[m[1]] : st.rows.find((x) => x.n === val.trim()); if (hit) location.hash = `#stock?c=${hit.c}`; };
+  v.append(h("div", { class: "bar" }, h("input", { list: "stk-list", placeholder: "종목명·코드로 이동", style: { width: "260px" }, onchange: (e) => go(e.target.value), onkeydown: (e) => e.key === "Enter" && go(e.target.value) }), list));
+
+  v.append(h("h1", {}, r.n, h("small", {}, `${r.c} · ${r.m} · ${r.s}`)));
+  const k = (l, val, cls = "") => h("div", { class: "card kpi" }, h("div", { class: "l" }, l), h("div", { class: `v sm ${cls}` }, val));
+  v.append(h("div", { class: "grid g4 stock-kpi" },
+    k("종가", h("span", {}, fmt(r.p), " ", h("small", { class: sgn(r.r1d) }, pct(r.r1d)))),
+    k("RS 점수", h("span", {}, rsBadge(r.rs), " ", h("small", { class: sgn(r.rs_chg) }, isNum(r.rs_chg) ? `1주 ${r.rs_chg > 0 ? "+" : ""}${fmt(r.rs_chg)}` : ""))),
+    k("52주 고점 대비", pct(r.hi52, 1), sgn(r.hi52)),
+    k("시가총액 · 20일 거래대금", `${eok(r.cap)} · ${eok(r.val20)}`)));
+
+  const tab = UI.get("stk.tab", "내 차트");
+  v.append(h("div", { class: "bar" }, seg(["내 차트", "TradingView"], tab, (t) => { UI.set("stk.tab", t); route(); })));
+  const box = h("div", { class: "card chart-card" });
+  v.append(box);
+
+  if (tab === "TradingView") {
+    box.append(h("div", { class: "tv", id: "tv-chart" }),
+      h("div", { class: "hint" }, "TradingView 데이터·도구를 그대로 쓰는 위젯입니다. 국내 종목이 표시되지 않으면 TradingView 정책상 위젯에서 제공되지 않는 것이니 '내 차트'를 이용하세요. 위젯에서 그린 선은 새로고침하면 사라집니다."));
+    const s = document.createElement("script");
+    s.src = "https://s3.tradingview.com/external-embedding/embed-widget-advanced-chart.js";
+    s.async = true;
+    s.textContent = JSON.stringify({ autosize: true, symbol: `KRX:${code}`, interval: "D", timezone: "Asia/Seoul",
+      theme: document.documentElement.dataset.theme === "light" ? "light" : "dark", style: "1", locale: "kr",
+      allow_symbol_change: true, hide_side_toolbar: false, withdateranges: true, support_host: "https://www.tradingview.com" });
+    const wrap = h("div", { class: "tradingview-widget-container", style: { height: "100%", width: "100%" } }, h("div", { class: "tradingview-widget-container__widget", style: { height: "100%", width: "100%" } }));
+    wrap.append(s);
+    box.querySelector("#tv-chart").append(wrap);
+    return;
+  }
+
+  const data = await fetch(`data/charts/${code}.json?v=${encodeURIComponent(META ? META.generated : "")}`).then((x) => (x.ok ? x.json() : null)).catch(() => null);
+  if (!data || !window.LightweightCharts) return box.append(h("div", { class: "empty" }, "차트 데이터가 없습니다."));
+  const tools = [["none", "커서"], ["trend", "추세선"], ["hline", "수평선"]];
+  const toolbar = h("div", { class: "draw-bar" });
+  const legend = h("div", { class: "legend mono" });
+  const el = h("div", { class: "stock-chart" });
+  const status = h("span", { class: "draw-status" });
+  box.append(toolbar, legend, el, h("div", { class: "hint" }, "추세선은 차트에서 두 지점을 차례로 누르고, 수평선은 한 번 누르면 그려집니다. 그린 선은 이 브라우저에 종목별로 저장됩니다. 수정주가 기준 · 거래대금 단위 억원."));
+  requestAnimationFrame(() => {
+    stockChart = window.StockChart.mount(el, legend, data, code);
+    const redraw = () => {
+      toolbar.replaceChildren(
+        h("div", { class: "seg" }, tools.map(([m, l]) => h("button", { class: stockChart.mode === m ? "on" : null, onclick: () => { stockChart.setMode(m); redraw(); } }, l))),
+        h("button", { class: "ghost", onclick: () => stockChart.undo(), disabled: stockChart.count ? null : true }, "되돌리기"),
+        h("button", { class: "ghost", onclick: () => { if (stockChart.count) stockChart.clear(); }, disabled: stockChart.count ? null : true }, "모두 지우기"),
+        status);
+      status.textContent = stockChart.pending ? "두 번째 지점을 누르세요" : stockChart.count ? `그린 선 ${stockChart.count}개` : "";
+    };
+    stockChart.onChange(redraw);
+    redraw();
+  });
 }
 
 /* ───────── 페이지: 시장 ───────── */
@@ -392,7 +462,7 @@ async function renderMacro(v) {
 }
 
 /* ───────── 라우터 ───────── */
-const PAGES = { market: renderMarket, sector: renderSector, rs: renderRS, vcp: renderVCP, macro: renderMacro };
+const PAGES = { market: renderMarket, sector: renderSector, rs: renderRS, vcp: renderVCP, stock: renderStock, macro: renderMacro };
 async function route() {
   const [id, qs] = (location.hash.slice(1) || "market").split("?");
   const page = PAGES[id] ? id : "market";

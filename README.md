@@ -19,6 +19,7 @@
 | 섹터 | WICS 대분류 10개의 기간별 수익률(시총가중), 구성 종목 |
 | RS 점수 | 전 종목 상대강도 백분위(IBD 방식) + 필터 |
 | VCP | 미너비니 변동성 수축 패턴 근사 후보 (종가 기준) |
+| 종목 | 캔들·이동평균·거래대금 차트 + 추세선·수평선 그리기(브라우저에 저장), TradingView 위젯 탭 |
 | 매크로 | 기준금리·국고채·환율(ECOS), 미 국채·VIX·S&P·나스닥·WTI(FRED) |
 
 ## 폴더
@@ -94,5 +95,6 @@ Worker 가 응답을 엣지에 15초 캐시하므로 방문자가 많아도 KIS 
 ## 데이터 처리 메모
 
 - **수정주가**: 상장주식수(시가총액÷종가)가 하루에 15% 넘게 바뀌고 주가가 거의 반비례로 움직인 날을 액면분할·병합·무상증자로 보고, 그 이전 가격을 보정합니다. 보정 내역은 `store/cache/_events.json`에 남습니다.
+- **종목 차트**: 패널에 시가·고가·저가를 함께 저장하고 `data/charts/{종목코드}.json`(최근 260거래일, 수정주가 기준)을 만듭니다. 차트는 [Lightweight Charts](https://github.com/tradingview/lightweight-charts)(Apache 2.0)로 그립니다.
 - **종목 필터**: 우선주(코드 끝자리가 0이 아니거나 이름이 '…우'), 스팩을 RS·시장폭·섹터 계산에서 뺍니다.
 - **참고한 방법론**: 시장 국면과 VCP는 IBD(William O'Neil)·Mark Minervini의 방법론과 [tradermonty/claude-trading-skills](https://github.com/tradermonty/claude-trading-skills)(MIT)의 Market Breadth Analyzer · Distribution Day Monitor · FTD Detector · Exposure Coach · VCP Screener 아이디어를 국내 일별 데이터에 맞게 단순화해 새로 구현했습니다. 기준값은 `collector/signals.py` 맨 위 상수에서 바꿀 수 있습니다. 모두 규칙 기반 참고치이며 투자 권유가 아닙니다.

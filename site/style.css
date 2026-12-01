@@ -105,6 +105,19 @@ tr.click { cursor: pointer; }
 .method summary { cursor: pointer; }
 .method ul { margin: 8px 0 0; padding-left: 18px; line-height: 1.7; }
 .lede { color: var(--text-2); font-size: 13px; line-height: 1.7; margin: -6px 0 16px; max-width: 900px; }
+/* 종목 */
+a.nm-cell { color: inherit; }
+a.nm-cell:hover b { color: var(--accent); text-decoration: underline; }
+.kpi .v small { font-size: 13px; font-weight: 600; }
+.chart-card { padding: 14px 16px; }
+.stock-chart { width: 100%; height: 480px; }
+.tv { width: 100%; height: 560px; }
+.draw-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 8px; }
+.ghost { font: inherit; font-size: 13px; padding: 5px 12px; min-height: 32px; border-radius: 6px; border: 1px solid var(--line); background: transparent; color: var(--text-2); cursor: pointer; }
+.ghost:disabled { color: var(--line); cursor: default; }
+.draw-status { font-size: 12px; color: var(--accent); }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; color: var(--text-3); margin-bottom: 6px; min-height: 18px; }
+.legend b { color: var(--text); }
 .empty { color: var(--text-3); padding: 24px; text-align: center; }
 
 .foot { border-top: 1px solid var(--line); max-width: none; color: var(--text-3); font-size: 12px; }
@@ -118,6 +131,8 @@ tr.click { cursor: pointer; }
   .theme { margin-left: auto; }
   #nav { order: 5; width: 100%; }
   .chart { height: 220px; }
+  .stock-chart { height: 380px; }
+  .tv { height: 460px; }
   .q { min-width: 124px; }
   .comp-row { grid-template-columns: 1fr 36px; }
   .comp-bar { grid-column: 1 / -1; grid-row: 2; }

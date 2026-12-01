@@ -44,6 +44,18 @@ def refresh_macro():
     return macro or read_json("macro.json", {})
 
 
+def write_charts(charts: dict) -> None:
+    """data/charts/{code}.json — 상장폐지 등으로 빠진 종목 파일은 지운다."""
+    d = OUT / "charts"
+    d.mkdir(parents=True, exist_ok=True)
+    for f in d.glob("*.json"):
+        if f.stem not in charts:
+            f.unlink()
+    for code, row in charts.items():
+        write_json(f"charts/{code}.json", row)
+    log(f"종목 차트 {len(charts)}개 저장")
+
+
 def run_daily(today: str):
     if not (env("KRX_ID") and env("KRX_PW")):
         raise SystemExit("KRX_ID / KRX_PW 가 없습니다. pykrx 는 KRX 로그인이 필요합니다 (README 참고).")
@@ -94,6 +106,7 @@ def run_daily(today: str):
         write_json("regime.json", regime)
     vcp = signals.build_vcp(clean["close"], clean["value"], stocks)
     write_json("vcp.json", vcp)
+    write_charts(signals.build_charts(panel, adj, [r["c"] for r in stocks]))
     log(f"시장 국면 {regime.get('score')} / {regime.get('exposure', {}).get('label')}, VCP 후보 {len(vcp['rows'])}종목")
     log(f"일별 데이터 완료: {len(stocks)}종목, 기준일 {asof}")
 

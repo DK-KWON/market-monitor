@@ -51,7 +51,13 @@ def run(n_stocks: int = 600, days: int = 300, seed: int = 7):
     mcap = close * shares
     value = mcap * rng.uniform(0.002, 0.02, close.shape)
     value[codes[:3]] *= np.r_[np.ones(days - 10), np.full(10, 0.5)][:, None]   # VCP 예시는 최근 거래대금 감소
-    panel = {"close": close.round(0), "value": value, "mcap": mcap}
+    c0 = close.round(0)
+    prev = c0.shift(1).fillna(c0)
+    prev.loc[dates[200], codes[10]] = c0.loc[dates[200], codes[10]]   # 분할일 시가는 분할 후 가격 기준
+    op = (prev * (1 + rng.normal(0, 0.006, close.shape))).round(0)
+    hi = np.maximum(op, c0) * (1 + np.abs(rng.normal(0, 0.008, close.shape)))
+    lo = np.minimum(op, c0) * (1 - np.abs(rng.normal(0, 0.008, close.shape)))
+    panel = {"close": c0, "value": value, "mcap": mcap, "open": op, "high": hi.round(0), "low": lo.round(0)}
     info = {"markets": {c: ("KOSPI" if i % 3 else "KOSDAQ") for i, c in enumerate(close.columns)}, "names": names}
 
     adj, events = signals.adjust_close(panel["close"], panel["mcap"])
@@ -92,6 +98,8 @@ def run(n_stocks: int = 600, days: int = 300, seed: int = 7):
     write_json("market.json", market)
     write_json("macro.json", macro)
     write_json("regime.json", regime)
+    for code, row in signals.build_charts(panel, adj, [r["c"] for r in stocks]).items():
+        write_json(f"charts/{code}.json", row)
     write_json("vcp.json", vcp)
     write_json("meta.json", {"generated": now_kst().strftime("%Y-%m-%d %H:%M"), "slot": "demo", "demo": True})
     print(f"데모 데이터 생성 완료: {len(stocks)}종목, {len(sector['rows'])}섹터")

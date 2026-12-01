@@ -17,7 +17,7 @@ from common import PANEL, env, log, now_kst
 UA = {"User-Agent": "Mozilla/5.0 (market-monitor)"}
 
 # ───────────────────────── KRX 종목 패널 ─────────────────────────
-PANEL_FIELDS = ["close", "value", "mcap"]   # 종가, 거래대금, 시가총액
+PANEL_FIELDS = ["close", "value", "mcap", "open", "high", "low"]   # 종가, 거래대금, 시가총액, 시가, 고가, 저가
 KEEP_DAYS = 400                              # 패널에 유지할 거래일 수 (52주 + 여유)
 
 
@@ -37,8 +37,22 @@ def save_panel(panel: dict[str, pd.DataFrame]) -> None:
         df.to_parquet(PANEL / f"{f}.parquet")
 
 
+def _ohlc_day(date: str) -> pd.DataFrame | None:
+    """하루치 전종목 시가·고가·저가 (종목 차트용)."""
+    from pykrx import stock
+
+    frames = []
+    for mkt in ("KOSPI", "KOSDAQ"):
+        df = stock.get_market_ohlcv_by_ticker(date, market=mkt)
+        if df is None or df.empty or df["종가"].sum() == 0:
+            return None
+        frames.append(df[["시가", "고가", "저가"]])
+        time.sleep(0.4)
+    return pd.concat(frames)
+
+
 def _krx_day(date: str) -> pd.DataFrame | None:
-    """하루치 전종목 (종가·거래대금·시가총액·시장). 휴장일이면 None."""
+    """하루치 전종목 (종가·거래대금·시가총액·시가·고가·저가·시장). 휴장일이면 None."""
     from pykrx import stock
 
     frames = []
@@ -50,7 +64,11 @@ def _krx_day(date: str) -> pd.DataFrame | None:
         df["시장"] = mkt
         frames.append(df)
         time.sleep(0.4)
-    return pd.concat(frames)
+    out = pd.concat(frames)
+    ohlc = _ohlc_day(date)
+    if ohlc is not None:
+        out = out.join(ohlc, how="left")
+    return out
 
 
 def update_panel(panel: dict[str, pd.DataFrame], today: str, backfill_days: int = 260,
@@ -82,7 +100,25 @@ def update_panel(panel: dict[str, pd.DataFrame], today: str, backfill_days: int 
         rows["close"][d] = df["종가"]
         rows["value"][d] = df["거래대금"]
         rows["mcap"][d] = df["시가총액"]
+        for f, col in (("open", "시가"), ("high", "고가"), ("low", "저가")):
+            if col in df:
+                rows[f][d] = df[col]
         markets = df["시장"].to_dict()  # 가장 최근 날짜 기준이 남는다
+
+    # 시가·고가·저가는 나중에 추가한 항목이라, 종가는 있는데 OHLC 가 없는 날을 채운다
+    have = panel["open"].index if not panel["open"].empty else pd.DatetimeIndex([])
+    base = panel["close"].index if not panel["close"].empty else pd.DatetimeIndex([])
+    missing = [d for d in base if d not in have and d not in rows["open"]]
+    if missing:
+        log(f"시가·고가·저가 백필: {len(missing)}일")
+    for d in missing:
+        try:
+            o = _ohlc_day(d.strftime("%Y%m%d"))
+        except Exception as e:  # noqa: BLE001
+            log(f"  {d:%Y%m%d} OHLC 실패: {e}")
+            continue
+        if o is not None:
+            rows["open"][d], rows["high"][d], rows["low"][d] = o["시가"], o["고가"], o["저가"]
     for f in PANEL_FIELDS:
         if rows[f]:
             new = pd.DataFrame(rows[f]).T
