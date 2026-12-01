@@ -234,3 +234,17 @@ details.more .comp { margin-top: 10px; }
 .guide a.muted { color: var(--text-3); }
 .strat-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; font-size: 12.5px; color: var(--text-2); }
 .ml-spark.bars { display: inline-flex; vertical-align: middle; }
+.ps-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px 16px; margin-bottom: 16px; }
+.ps-f { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--text-3); }
+.ps-f input { width: 100%; font-family: "IBM Plex Mono", monospace; }
+.ps-f small { color: var(--text-3); font-size: 11px; }
+.ps-pre { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 2px; }
+.ps-pre button { font: inherit; font-size: 11px; padding: 2px 7px; border: 1px solid var(--line); border-radius: 4px; background: none; color: var(--text-2); cursor: pointer; }
+.ps-pre button:hover { color: var(--text); border-color: var(--text-3); }
+.ps-out .facts-row { margin-bottom: 8px; }
+.row-act { display: inline-flex; gap: 4px; white-space: nowrap; }
+.row-act .ghost, .card .ghost { font-size: 12px; padding: 3px 8px; min-height: 0; }
+.file-btn { cursor: pointer; display: inline-flex; align-items: center; }
+.file-btn input { display: none; }
+.note-in { min-width: 220px; min-height: 28px; padding: 3px 8px; font-size: 12px; }
+.hint.warn { color: var(--warn, #d9a43a); }
