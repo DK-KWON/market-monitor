@@ -9,12 +9,13 @@ import io
 import time
 from datetime import datetime
 
+import numpy as np
 import pandas as pd
 import requests
 
 from common import PANEL, log, now_kst, read_json, write_json
 
-UA = {"User-Agent": "dk-kwon market-monitor dongkyu5326@naver.com"}   # SEC 는 연락처가 담긴 User-Agent 를 요구
+UA = {"User-Agent": "Dongkyu Kwon dongkyu5326@naver.com", "Accept-Encoding": "gzip, deflate"}   # SEC 는 이름·연락처가 담긴 User-Agent 를 요구
 INDICES = {"S&P 500": "^GSPC", "나스닥": "^IXIC", "다우": "^DJI", "러셀 2000": "^RUT"}
 SECTOR_ETF = {"XLK": "기술", "XLC": "커뮤니케이션", "XLY": "경기소비재", "XLP": "필수소비재", "XLV": "헬스케어",
               "XLF": "금융", "XLI": "산업재", "XLE": "에너지", "XLB": "소재", "XLU": "유틸리티", "XLRE": "부동산",
@@ -165,7 +166,10 @@ def edgar_financials(tickers: list[str]) -> dict[str, dict]:
     if cached.get("data") and today.weekday() != 0:
         return cached["data"]
     try:
-        cik_map = requests.get("https://www.sec.gov/files/company_tickers.json", headers=UA, timeout=60).json()
+        r = requests.get("https://www.sec.gov/files/company_tickers.json", headers=UA, timeout=60)
+        if r.status_code != 200:
+            log(f"EDGAR 티커 목록 HTTP {r.status_code}: {r.text[:150]!r}")
+        cik_map = r.json()
     except Exception as e:  # noqa: BLE001
         log(f"EDGAR 티커 목록 실패: {e}")
         return cached.get("data", {})
@@ -289,7 +293,11 @@ def build(signals, build_mod) -> dict:
         v = valuation(fin.get(t), float(c[t].dropna().iloc[-1]) if c[t].notna().any() else None)
         if v.get("cap"):
             caps[t] = v["cap"] * 1e6
-    mcap = pd.DataFrame({t: c[t] / c[t].iloc[-1] * caps[t] for t in caps}).reindex(columns=tick)
+    mcap = pd.DataFrame(np.nan, index=c.index, columns=tick)
+    for t, cap in caps.items():
+        last = c[t].dropna()
+        if len(last):
+            mcap[t] = c[t] / last.iloc[-1] * cap
     info = {"markets": {t: "US" for t in tick},
             "names": dict(zip(uni["ticker"], uni["name"]))}
     sec_map = dict(zip(uni["ticker"], uni["sector"]))

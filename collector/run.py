@@ -141,7 +141,8 @@ def run_us():
         if res:
             write_charts(res["charts"], "US")
     except Exception as e:  # noqa: BLE001
-        log(f"미국 시장 실패: {e}")
+        import traceback
+        log(f"미국 시장 실패: {e}\n{traceback.format_exc()[-800:]}")
 
 
 def main():
