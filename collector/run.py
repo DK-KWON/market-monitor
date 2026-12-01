@@ -156,8 +156,9 @@ def run_daily(today: str):
     fac = (adj / panel["close"]).reindex(columns=keep)
     vcp = signals.build_vcp(clean["close"], clean["value"], stocks,
                             high=None if panel["high"].empty else panel["high"].reindex(columns=keep) * fac,
-                            low=None if panel["low"].empty else panel["low"].reindex(columns=keep) * fac)
+                            low=None if panel["low"].empty else panel["low"].reindex(columns=keep) * fac, min_val20=MIN_VAL20)
     write_json("vcp.json", vcp)
+    write_strategies("strategy.json", clean["close"], clean["value"], stocks, fin, MIN_VAL20 * 1e8, MIN_VAL20)
     charts = signals.build_charts(panel, adj, [r["c"] for r in stocks])
     for code, row in charts.items():
         if code in fin or code in val:
@@ -169,11 +170,29 @@ def run_daily(today: str):
     log(f"일별 데이터 완료: {len(stocks)}종목, 기준일 {asof}")
 
 
+MIN_VAL20 = 10   # 국내 유동성 기준: 20일 평균 거래대금 10억원 이상
+
+
+def write_strategies(name, close, value, stocks, fin, min_val, min_val20):
+    """추가 스크린 + 전략 성적표 (실패해도 나머지에 영향 없음)."""
+    try:
+        import strategies
+        out = {"asof": close.index.max().strftime("%Y-%m-%d"),
+               "score": strategies.scorecard(close, value, min_val),
+               **strategies.screens(close, value, stocks, min_val),
+               "accel": strategies.earnings_accel(stocks, fin, min_val20)}
+        write_json(name, out)
+        log(f"{name}: 모멘텀 {len(out['momentum'])} · 저변동성 {len(out['lowvol'])} · 실적 가속 {len(out['accel'])} · 성적표 {len(out['score'].get('rows', []))}개 전략")
+    except Exception as e:  # noqa: BLE001
+        import traceback
+        log(f"{name} 실패: {e}\n{traceback.format_exc()[-600:]}")
+
+
 def run_us():
     """미국 시장 (실패해도 국내 데이터에는 영향 없음)."""
     try:
         import us
-        res = us.build(signals, build)
+        res = us.build(signals, build, write_strategies)
         if res:
             write_charts(res["charts"], "US")
             first = min((r["d"][0] for r in res["arch"].values() if r.get("d")), default="")

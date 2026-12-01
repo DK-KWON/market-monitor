@@ -247,7 +247,7 @@ def _swings(hi: np.ndarray, lo: np.ndarray, t: float) -> list[tuple[float, float
 
 
 def build_vcp(adj_close: pd.DataFrame, value: pd.DataFrame, stocks: list[dict],
-              high: pd.DataFrame | None = None, low: pd.DataFrame | None = None) -> dict:
+              high: pd.DataFrame | None = None, low: pd.DataFrame | None = None, min_val20: float = 0.0) -> dict:
     """미너비니 VCP 근사.
     1) 추세 템플릿(종가 > 50 > 150 > 200일선, 200일선 상승) + RS + 52주 고점 근처
     2) 최근 130일 최고점부터 고가·저가 지그재그로 조정을 찾아, 첫 조정이 가장 깊고 마지막 2번 이상이 차례로 얕아짐
@@ -260,12 +260,15 @@ def build_vcp(adj_close: pd.DataFrame, value: pd.DataFrame, stocks: list[dict],
     ma50, ma150, ma200 = (close.rolling(n).mean().iloc[-1] for n in (50, 150, 200))
     ma200_prev = close.rolling(200).mean().iloc[-22] if len(close) >= 222 else ma200 * np.nan
     rows = []
-    fn = {k: 0 for k in ("전체", "RS·고점 근처", "상승 추세", "3주 이상 베이스", "조정이 차례로 얕아짐", "피벗 근처")}
+    fn = {k: 0 for k in ("전체", "거래대금 충분", "RS·고점 근처", "상승 추세", "3주 이상 베이스", "조정이 차례로 얕아짐", "피벗 근처")}
     for code in close.columns:
         r = by_code.get(code)
         if not r:
             continue
         fn["전체"] += 1
+        if (r.get("val20") or 0) < min_val20:                # 거래가 거의 없는 종목은 수축처럼 보이기 쉬워 제외
+            continue
+        fn["거래대금 충분"] += 1
         if (r.get("rs") or 0) < VCP_RS_MIN or (r.get("hi52") is None) or r["hi52"] < VCP_FROM_HIGH:
             continue
         fn["RS·고점 근처"] += 1
@@ -330,7 +333,7 @@ def build_vcp(adj_close: pd.DataFrame, value: pd.DataFrame, stocks: list[dict],
     return {"asof": adj_close.index[-1].strftime("%Y-%m-%d"), "rows": rows, "funnel": fn,
             "rules": {"rs_min": VCP_RS_MIN, "from_high": VCP_FROM_HIGH, "base_max": VCP_BASE_MAX, "swing": VCP_SWING,
                       "first_min": VCP_FIRST_MIN, "first_max": VCP_FIRST_MAX, "base_min": VCP_BASE_MIN, "watch_dry": VCP_WATCH_DRY, "last_max": VCP_LAST_MAX, "watch_last": VCP_WATCH_LAST, "dryup": VCP_DRYUP,
-                      "pivot_below": VCP_PIVOT_BELOW, "pivot_above": VCP_PIVOT_ABOVE}}
+                      "pivot_below": VCP_PIVOT_BELOW, "pivot_above": VCP_PIVOT_ABOVE, "min_val20": min_val20}}
 
 
 # ───────────────────────── 5. 종목별 차트 데이터 ─────────────────────────

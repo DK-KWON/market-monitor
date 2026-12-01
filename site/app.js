@@ -268,7 +268,7 @@ function indexPanel(v, index, { key, src, scale, unit, volLabel }) {
 }
 
 /* ───────── 시장 국면 (한 장으로 요약, 세부는 접기) ───────── */
-function regimePanel(v, rg, { universe, breadth = null } = {}) {
+function regimePanel(v, rg, { universe, breadth = null, guide = null } = {}) {
   const ex = rg.exposure || {}, dd = rg.distribution || {}, ftd = rg.ftd || {};
   const diff = isNum(rg.score_1w) ? rg.score - rg.score_1w : null;
   const tone = rg.score >= 60 ? "up" : rg.score < 40 ? "down" : "";
@@ -287,6 +287,7 @@ function regimePanel(v, rg, { universe, breadth = null } = {}) {
         fact(`팔로스루 데이`, ftd.state || "–", ftd.state === "FTD 확인" ? `${md(ftd.date)} +${ftd.gain}%` : ftd.detail || "", ftd.state === "FTD 확인" ? "up" : ""),
         ...(breadth || [])),
       spark),
+    guide,
     h("details", { class: "more" }, h("summary", {}, "구성 요소와 계산 방법"),
       h("div", { class: "comp" }, comps.map(([k, x]) => h("div", { class: "comp-row" }, h("span", {}, k),
         h("div", { class: "comp-bar" }, h("i", { style: { width: `${isNum(x) ? x : 0}%` } })), h("b", {}, isNum(x) ? fmt(x) : "–")))),
@@ -311,11 +312,28 @@ function sparkLine(el, vals) {
   });
 }
 
+/** 시장 국면 + 전략 성적표 → 지금 장에 맞는 방식 안내 */
+function strategyGuide(rg, strat) {
+  const sc = rg.score, best = bestNow(strat?.score);
+  const [tone, title, text, picks] = sc >= 60
+    ? ["on", "공격 국면", "돌파 매수가 잘 통하는 시기입니다. 모멘텀·RS 상위·VCP 돌파 위주로, 손절 기준(-7~8%)은 그대로 지키세요.", ["모멘텀", "VCP", "실적 가속"]]
+    : sc >= 40
+      ? ["", "중립 국면", "추세가 확실한 종목만 작은 비중으로. 모멘텀 상위 중 50일선 위 종목과 실적이 좋아지는 종목을 우선 보세요.", ["모멘텀", "실적 가속", "저변동성"]]
+      : ["off", "방어 국면", "새 돌파 매수는 실패가 잦습니다. 현금 비중을 높이고 저변동성 종목 위주로, 모멘텀·VCP 목록은 반등에 대비한 관찰용으로 쓰세요.", ["저변동성", "모멘텀", "VCP"]];
+  const go = (k) => (e) => { e.preventDefault(); UI.set("sc.k", k); location.hash = "#screen"; };
+  return h("div", { class: "guide" },
+    h("div", { class: "g-title" }, h("span", { class: `pill ${tone}` }, title), " 지금 장에 맞는 방식"),
+    h("p", {}, text),
+    h("div", { class: "g-links" }, picks.map((k) => h("a", { href: "#screen", onclick: go(k) }, `${k} →`)),
+      best ? h("span", { class: "muted" }, ` · 최근 3개월 성적 1위: ${best.name} (${best.ex20_recent > 0 ? "+" : ""}${fmt(best.ex20_recent, 1)}%p)`) : null,
+      h("a", { href: "#screen", onclick: go("전략 성적표"), class: "muted" }, " 전략 성적표 보기")));
+}
+
 /* ───────── 국내 ───────── */
 async function renderKR(v, params) {
   const tab = params.get("t") || UI.get("kr.t", "개요");
   UI.set("kr.t", tab);
-  const [m, sec, rg] = await Promise.all([get("market.json"), get("sector.json"), get("regime.json")]);
+  const [m, sec, rg, strat] = await Promise.all([get("market.json"), get("sector.json"), get("regime.json"), get("strategy.json")]);
   if (!m) return v.append(h("div", { class: "empty" }, "데이터가 아직 없습니다."));
   v.append(pageHead("국내 시장", `KOSPI · KOSDAQ · 기준일 ${m.asof}`, seg(["개요", "섹터"], tab, (t) => { location.hash = `#kr?t=${t}`; })));
   if (tab === "섹터") return renderSector(v, sec);
@@ -323,10 +341,8 @@ async function renderKR(v, params) {
   indexPanel(v, m.index, { key: "kr", src: "KRX · 거래대금 억원", scale: 1e8, unit: "억" });
   if (rg && isNum(rg.score)) {
     const b = m.breadth || {};
-    const tot = (x) => (x ? x.up + x.down + x.flat : 0);
-    regimePanel(v, rg, { universe: "KRX 보통주", breadth: Object.entries(b).map(([k, x]) =>
+    regimePanel(v, rg, { universe: "KRX 보통주", guide: strategyGuide(rg, strat), breadth: Object.entries(b).map(([k, x]) =>
       fact(`${k} 상승 / 하락`, h("span", {}, h("span", { class: "up" }, fmt(x.up)), " / ", h("span", { class: "down" }, fmt(x.down))), `200일선 위 ${fmt(x.above_ma200)}% · 신고가 ${fmt(x.new_high)}`)) });
-    void tot;
   }
 
   const g = h("div", { class: "grid g2" });
@@ -389,7 +405,7 @@ function renderSector(v, sec) {
 async function renderUS(v, params) {
   const tab = params.get("t") || UI.get("us.t", "개요");
   UI.set("us.t", tab);
-  const [m, st, rg] = await Promise.all([get("us_market.json"), get("us_stocks.json"), get("us_regime.json")]);
+  const [m, st, rg, strat] = await Promise.all([get("us_market.json"), get("us_stocks.json"), get("us_regime.json"), get("us_strategy.json")]);
   if (!m) return v.append(h("div", { class: "empty" }, "미국 데이터가 아직 없습니다."));
   v.append(pageHead("미국 시장", `S&P 500 + 나스닥 100 · 기준일 ${m.asof}`, seg(["개요", "섹터"], tab, (t) => { location.hash = `#us?t=${t}`; })));
   const periods = m.periods || ["1일", "1주", "1개월", "3개월", "6개월", "1년"];
@@ -408,7 +424,7 @@ async function renderUS(v, params) {
   }
 
   indexPanel(v, m.index, { key: "us", src: "Yahoo Finance · 거래량 백만주", scale: 1e6, unit: "백만주", volLabel: "거래량" });
-  if (rg && isNum(rg.score)) regimePanel(v, rg, { universe: "S&P 500 · 나스닥 100" });
+  if (rg && isNum(rg.score)) regimePanel(v, rg, { universe: "S&P 500 · 나스닥 100", guide: strategyGuide(rg, strat) });
 
   const g = h("div", { class: "grid g2" });
   const p = "1일";
@@ -423,15 +439,113 @@ async function renderUS(v, params) {
   v.append(secHead("오늘의 흐름"), g);
 }
 
+/* ───────── 스크리너 (국내·미국) ───────── */
+const SCREENS = ["RS 순위", "모멘텀", "실적 가속", "저변동성", "VCP", "전략 성적표"];
+const SCREEN_SUB = {
+  "RS 순위": "상대강도(RS) 순위 · IBD 방식 백분위 1~99",
+  "모멘텀": "12개월 수익률(최근 1개월 제외) 상위 10% · 가장 오래 검증된 가격 전략",
+  "실적 가속": "영업이익이 1년 전보다 20% 이상 늘고 매출도 증가한 흑자 종목 · CAN SLIM의 C·A",
+  "저변동성": "최근 60일 변동성 하위 20% · 하락장에서 덜 빠지는 방어 종목",
+  "VCP": "미너비니 변동성 수축 패턴(VCP) 근사 후보",
+  "전략 성적표": "과거 데이터로 각 전략을 매주 검사해 그 뒤 수익률을 시장 평균과 비교",
+};
+
+async function renderStrategy(v, kind, us_) {
+  const d = await get(us_ ? "us_strategy.json" : "strategy.json");
+  if (!d) return v.append(h("div", { class: "empty" }, "데이터가 아직 없습니다. 다음 수집 후 채워집니다."));
+  const liqTxt = us_ ? "S&P 500 + 나스닥 100" : "20일 평균 거래대금 10억원 이상 종목";
+  const trendCol = { k: "trend", t: "추세", f: (x) => (x.trend ? h("span", { class: "pill on" }, "상승") : h("span", { class: "muted" }, "–")) };
+  const common = [nameCol, { k: "s", t: "섹터", l: true }, { k: "p", t: "종가", f: (x) => priceFmt(x) }, pctCol("r1d", "1일")];
+  const tail = [{ k: "rs", t: "RS", f: (x) => rsBadge(x.rs) }, pctCol("hi52", "52주 고점비", 30), { k: "per", t: "PER", f: (x) => (isNum(x.per) ? fmt(x.per, 1) : "–") }, { k: "cap", t: "시총", f: (x) => capFmt(x) }];
+
+  if (kind === "전략 성적표") return renderScorecard(v, d.score, us_, liqTxt);
+  const best = bestNow(d.score);
+  let rows, cols, note;
+  if (kind === "모멘텀") {
+    rows = d.momentum || [];
+    cols = [...common, pctCol("mom", "12-1개월", 100), trendCol, { k: "vol", t: "변동성", f: (x) => (isNum(x.vol) ? `${fmt(x.vol, 0)}%` : "–") }, ...tail];
+    note = "모멘텀은 크게 오른 종목이 한동안 더 오르는 경향을 이용합니다. 추세가 꺾인(50일선 아래) 종목은 빼고 보는 편이 안전하고, 보통 한 달마다 종목을 바꿉니다. 하락장 직후 반등장에서는 크게 깨질 수 있습니다.";
+  } else if (kind === "저변동성") {
+    rows = d.lowvol || [];
+    cols = [...common, { k: "vol", t: "변동성(연)", f: (x) => `${fmt(x.vol, 1)}%` }, pctCol("mom", "12-1개월", 50), trendCol, ...tail];
+    note = "변동성이 낮은 종목은 하락장에서 덜 빠지는 경향이 있어 방어용으로 씁니다. 상승장에서는 시장보다 덜 오르는 경우가 많습니다.";
+  } else {
+    rows = d.accel || [];
+    const accelOnly = UI.get("sc.acc", true);
+    if (accelOnly) rows = rows.filter((x) => x.accel);
+    const yo = (k) => ({ k, t: k === "op_yoy" ? "영업이익 YoY" : k === "op_yoy_prev" ? "직전 분기" : "2분기 전", f: (x) => (isNum(x[k]) ? pct(x[k], 0) : "–"), cls: (x) => sgn(x[k]) });
+    cols = [nameCol, { k: "s", t: "섹터", l: true }, { k: "q", t: "분기", l: true }, yo("op_yoy"), yo("op_yoy_prev"), yo("op_yoy_prev2"), pctCol("rev_yoy", "매출 YoY", 50),
+      { k: "opm", t: "영업이익률", f: (x) => (isNum(x.opm) ? `${fmt(x.opm, 1)}%` : "–") },
+      { k: "accel", t: "가속", f: (x) => (x.accel ? h("span", { class: "pill on" }, "가속") : h("span", { class: "muted" }, "–")) }, ...tail];
+    note = `${us_ ? "Yahoo Finance 분기 실적(최근 5~6분기)이라 직전 분기 비교가 비어 있는 종목이 많습니다." : "OpenDART 분기 실적 기준(연결 우선)."} 가속 = 이번 분기 증가율이 직전 분기보다 높음. 실적 발표 직후의 일회성 이익일 수 있으니 공시를 확인하세요. 아직 과거 분기가 충분히 쌓이지 않아 성적표에는 포함되지 않았습니다.`;
+    v.append(h("div", { class: "bar" }, seg(["가속만", "전체"], accelOnly ? "가속만" : "전체", (x) => { UI.set("sc.acc", x === "가속만"); route(); })));
+  }
+  const sc = (d.score?.rows || []).find((r) => r.name === kind);
+  v.append(h("div", { class: "card" },
+    h("div", { class: "strat-head" },
+      h("span", {}, `${fmt(rows.length)}종목 · ${liqTxt} · 기준일 ${d.asof}`),
+      sc ? h("span", { class: "chip-stat" }, `과거 60일 초과수익 ${sc.ex60 > 0 ? "+" : ""}${fmt(sc.ex60, 1)}%p · 최근 ${sc.ex20_recent > 0 ? "+" : ""}${fmt(sc.ex20_recent, 1)}%p`) : null,
+      best && best.name === kind ? h("span", { class: "pill on" }, "최근 성적 1위") : null),
+    h("p", { class: "hint" }, note),
+    rows.length ? table(rows, cols, { sortKey: null }) : h("div", { class: "empty" }, "조건을 만족하는 종목이 없습니다.")));
+}
+
+/** 최근 3개월 성적이 가장 좋은 전략 */
+function bestNow(score) {
+  const r = (score?.rows || []).filter((x) => isNum(x.ex20_recent));
+  return r.length ? r.reduce((a, b) => (b.ex20_recent > a.ex20_recent ? b : a)) : null;
+}
+
+function renderScorecard(v, sc, us_, liqTxt) {
+  if (!sc || !sc.rows) return v.append(h("div", { class: "empty" }, "성적표를 계산할 만큼 데이터가 쌓이지 않았습니다."));
+  const best = bestNow(sc);
+  const link = { "모멘텀": "모멘텀", "저변동성": "저변동성" };
+  v.append(h("div", { class: "card" },
+    h("div", { class: "strat-head" }, h("span", {}, `${sc.from} ~ ${sc.to} · ${sc.checks}회 검사 · ${liqTxt}`),
+      h("span", { class: "chip-stat" }, `같은 기간 시장 평균 60일 수익률 ${pct(sc.base60, 1)}`)),
+    table(sc.rows, [
+      { k: "name", t: "전략", l: true, f: (x) => h("span", {}, link[x.name] ? h("a", { href: "#screen", onclick: (e) => { e.preventDefault(); UI.set("sc.k", link[x.name]); route(); } }, x.name) : x.name,
+        best && best.name === x.name ? h("span", { class: "pill on", style: { marginLeft: "6px" } }, "최근 1위") : null) },
+      { k: "desc", t: "조건", l: true, f: (x) => h("span", { class: "muted" }, x.desc) },
+      { k: "ex60", t: "60일 초과수익", f: (x) => `${x.ex60 > 0 ? "+" : ""}${fmt(x.ex60, 2)}%p`, cls: (x) => sgn(x.ex60) },
+      { k: "win", t: "시장을 이긴 회차", f: (x) => `${x.win}%` },
+      { k: "hit", t: "종목 적중률", f: (x) => `${x.hit}%` },
+      { k: "ex20_recent", t: `최근 20일 초과 (${md(sc.recent_from)}~)`, f: (x) => (isNum(x.ex20_recent) ? `${x.ex20_recent > 0 ? "+" : ""}${fmt(x.ex20_recent, 2)}%p` : "–"), cls: (x) => sgn(x.ex20_recent) },
+      { k: "series", t: "회차별 60일 초과수익", l: true, f: (x) => h("span", { class: "ml-spark bars" }, svgBars(x.series)) },
+      { k: "n", t: "평균 종목 수" }], { sortKey: null }),
+    h("ul", { class: "method" },
+      h("li", {}, "5거래일마다 그날 조건에 맞는 종목을 모두 같은 비중으로 샀다고 보고, 20·60거래일 뒤 수익률에서 같은 날 전체 종목 평균을 뺀 값입니다. 거래비용은 빼지 않았습니다."),
+      h("li", {}, "시장을 이긴 회차: 검사한 날 중 그 전략의 평균이 시장 평균보다 높았던 비율. 종목 적중률: 고른 종목 중 시장 평균보다 오른 종목의 비율."),
+      h("li", {}, us_ ? "미국은 현재 S&P 500·나스닥 100 구성종목으로만 계산해, 중간에 빠진 종목이 없는 만큼 결과가 실제보다 좋게 나올 수 있습니다." : "국내는 쌓인 가격 이력이 아직 짧아 기간이 늘수록 결과가 바뀔 수 있습니다."),
+      h("li", {}, "과거 결과는 미래를 보장하지 않으며 투자 권유가 아닙니다."))));
+}
+/** 회차별 초과수익 막대 (SVG, 0 기준 위/아래) */
+function svgBars(vals) {
+  const w = 120, hh = 22, n = vals.length || 1, m = Math.max(1, ...vals.map((x) => Math.abs(x)));
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", `0 0 ${w} ${hh}`); svg.setAttribute("width", w); svg.setAttribute("height", hh); svg.setAttribute("aria-hidden", "true");
+  const bw = w / n;
+  vals.forEach((x, i) => {
+    const r = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+    const ht = Math.max(0.5, Math.abs(x) / m * (hh / 2 - 1));
+    r.setAttribute("x", i * bw + 0.3); r.setAttribute("width", Math.max(0.6, bw - 0.6));
+    r.setAttribute("y", x >= 0 ? hh / 2 - ht : hh / 2); r.setAttribute("height", ht);
+    r.setAttribute("fill", x >= 0 ? css("--up") : css("--down"));
+    svg.append(r);
+  });
+  return svg;
+}
+
 /* ───────── 스크리너 (RS 순위 · VCP, 국내·미국) ───────── */
 async function renderScreen(v, params) {
   const mk = params.get("m") || UI.get("sc.m", "국내");
   const kind = params.get("k") || UI.get("sc.k", "RS 순위");
   UI.set("sc.m", mk); UI.set("sc.k", kind);
   const us_ = mk === "미국";
-  v.append(pageHead("스크리너", kind === "VCP" ? "미너비니 변동성 수축 패턴(VCP) 근사 후보" : "상대강도(RS) 순위 · IBD 방식 백분위 1~99",
+  v.append(pageHead("스크리너", SCREEN_SUB[kind] || "",
     h("div", { class: "head-tabs" }, seg(["국내", "미국"], mk, (x) => { UI.set("sc.m", x); location.hash = "#screen"; route(); }),
-      seg(["RS 순위", "VCP"], kind, (x) => { UI.set("sc.k", x); location.hash = "#screen"; route(); }))));
+      seg(SCREENS, kind, (x) => { UI.set("sc.k", x); location.hash = "#screen"; route(); }))));
+  if (["모멘텀", "저변동성", "실적 가속", "전략 성적표"].includes(kind)) return renderStrategy(v, kind, us_);
 
   if (kind === "VCP") {
     const d = await get(us_ ? "us_vcp.json" : "vcp.json");

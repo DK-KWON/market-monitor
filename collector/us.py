@@ -210,7 +210,7 @@ def valuation(fin: dict, price: float | None) -> dict:
 
 
 # ───────────────────────── 계산 ─────────────────────────
-def build(signals, build_mod) -> dict:
+def build(signals, build_mod, strat=None) -> dict:
     """미국 데이터 전체를 받아 JSON 들을 쓴다. 반환: {"stocks": [...], "charts": {...}}"""
     uni = universe()
     if uni.empty:
@@ -274,6 +274,8 @@ def build(signals, build_mod) -> dict:
     if regime:
         write_json("us_regime.json", regime)
     write_json("us_vcp.json", vcp)
+    if strat:
+        strat("us_strategy.json", c, value, stocks, fin, 0, 0)
 
     panel = {"close": c, "open": px["open"].reindex(columns=tick), "high": px["high"].reindex(columns=tick),
              "low": px["low"].reindex(columns=tick), "value": value, "mcap": mcap}

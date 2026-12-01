@@ -226,3 +226,11 @@ details.more .comp { margin-top: 10px; }
 .fn-step i { font-style: normal; color: var(--text-3); margin-right: 6px; }
 .fn-step b { color: var(--text); font-weight: 600; }
 .muted { color: var(--text-3); }
+.guide { margin-top: 16px; padding: 12px 14px; border-radius: 8px; background: rgba(127,127,127,.07); }
+.guide .g-title { font-size: 13px; font-weight: 600; display: flex; align-items: center; gap: 8px; }
+.guide p { margin: 6px 0 8px; font-size: 13px; color: var(--text-2); line-height: 1.55; }
+.guide .g-links { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12.5px; }
+.guide a { color: var(--accent); text-decoration: none; }
+.guide a.muted { color: var(--text-3); }
+.strat-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; font-size: 12.5px; color: var(--text-2); }
+.ml-spark.bars { display: inline-flex; vertical-align: middle; }
