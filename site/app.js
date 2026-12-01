@@ -214,7 +214,7 @@ async function renderMarket(v) {
   const [m, sec, briefs] = await Promise.all([get("market.json"), get("sector.json"), get("briefs.json")]);
   if (!m) return v.append(h("div", { class: "empty" }, "데이터가 아직 없습니다."));
   v.append(h("h1", {}, "시장 개요", h("small", {}, `기준일 ${m.asof}`)));
-  v.append(h("div", { class: "grid" }, briefCard(briefs?.items?.[0])));
+  if (briefs?.items?.length) v.append(h("div", { class: "grid" }, briefCard(briefs.items[0])));
 
   const span = UI.get("mk.span", "6개월");
   v.append(h("div", { class: "bar" }, seg(Object.keys(SPANS), span, (p) => { UI.set("mk.span", p); route(); })));
@@ -373,6 +373,11 @@ async function boot() {
   META = await fetch(`data/meta.json?t=${Date.now()}`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
   $("#updated").textContent = META ? `· 데이터 갱신 ${META.generated}${META.demo ? " (예시 데이터)" : ""}` : "";
   document.querySelectorAll(".theme button").forEach((b) => b.addEventListener("click", () => setTheme(b.dataset.t)));
+  get("briefs.json").then((b) => {
+    if (b?.items?.length) return;
+    document.querySelector('#nav a[href="#brief"]')?.remove();
+    document.querySelector("#brief-note")?.remove();
+  });
   window.addEventListener("hashchange", route);
   renderLive();
   route();

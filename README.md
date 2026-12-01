@@ -48,11 +48,11 @@ cd site && python -m http.server 8000     # http://localhost:8000
 | 이름 | 필수 | 발급처 | 용도 |
 |---|---|---|---|
 | `KRX_ID`, `KRX_PW` | ✅ | data.krx.co.kr 회원가입 | pykrx 전 종목 시세 (KRX 가 로그인 필수로 바뀜) |
-| `ANTHROPIC_API_KEY` | ✅ | console.anthropic.com | 브리핑 |
+| `ANTHROPIC_API_KEY` | 선택 (유료) | console.anthropic.com | Claude 브리핑. 없으면 브리핑 칸·메뉴가 숨겨짐 |
 | `KIS_APP_KEY`, `KIS_APP_SECRET` | ✅ | apiportal.koreainvestment.com | 실시간·장중 지수 |
 | `ECOS_API_KEY` | 권장 | ecos.bok.or.kr/api | 금리·환율 |
 | `FRED_API_KEY` | 권장 | fred.stlouisfed.org | 미국 금리·지수 |
-| `NAVER_CLIENT_ID`, `NAVER_CLIENT_SECRET` | 권장 | developers.naver.com (검색 API) | 브리핑용 뉴스 헤드라인 |
+| `NAVER_CLIENT_ID`, `NAVER_CLIENT_SECRET` | 선택 | developers.naver.com (검색 API) | 브리핑용 뉴스 헤드라인 (Anthropic 키가 있을 때만 사용) |
 
 선택 변수(Variables): `CLAUDE_MODEL` (기본 `claude-sonnet-5-5`), `BRIEF_WEB_SEARCH=1` (Claude 가 직접 웹 검색, 비용 증가).
 
