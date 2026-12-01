@@ -154,7 +154,7 @@ def follow_through(d: list[str], v: list[float], a: list[float]) -> dict:
     return {"state": "반등 시도 중", "low": low_date, "day": day, "detail": f"저점 이후 {day}일차, FTD 미확인"}
 
 
-def exposure(score: float | None, dd: dict, ftd: dict, above200: bool) -> dict:
+def exposure(score: float | None, dd: dict, ftd: dict, above200: bool, main: str = "KOSPI") -> dict:
     """규칙 기반 권장 주식 비중 범위. 투자 권유가 아닌 참고치."""
     if score is None or np.isnan(score):
         return {"label": "판단 보류", "range": None, "notes": ["점수 계산에 필요한 이력이 부족합니다"]}
@@ -169,7 +169,7 @@ def exposure(score: float | None, dd: dict, ftd: dict, above200: bool) -> dict:
         base += 10; notes.append("FTD 확인 +10%p")
     if not above200:
         if base > 40:
-            notes.append("KOSPI 200일선 아래 → 최대 40%")
+            notes.append(f"{main} 200일선 아래 → 최대 40%")
         base = min(base, 40)
     base = int(max(0, min(100, base)))
     lo, hi = max(0, base - 10), min(100, base + 10)
@@ -177,8 +177,8 @@ def exposure(score: float | None, dd: dict, ftd: dict, above200: bool) -> dict:
     return {"label": label, "range": [lo, hi], "notes": notes}
 
 
-def build_regime(adj_close: pd.DataFrame, index_hist: dict, days: int = 180) -> dict:
-    kospi = index_hist.get("KOSPI") or {}
+def build_regime(adj_close: pd.DataFrame, index_hist: dict, days: int = 180, main: str = "KOSPI") -> dict:
+    kospi = index_hist.get(main) or {}
     if not kospi.get("v"):
         return {}
     idx = pd.Series(kospi["v"], index=pd.to_datetime(kospi["d"]), dtype=float)
@@ -197,7 +197,8 @@ def build_regime(adj_close: pd.DataFrame, index_hist: dict, days: int = 180) -> 
         "history": {"d": [x.strftime("%Y-%m-%d") for x in tail.index], "v": [round(float(x), 1) for x in tail.values]},
         "distribution": dd,
         "ftd": ftd,
-        "exposure": exposure(score, dd, ftd, above200),
+        "exposure": exposure(score, dd, ftd, above200, main),
+        "main": main,
     }
 
 

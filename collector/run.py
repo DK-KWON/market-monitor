@@ -16,6 +16,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import build  # noqa: E402
+import fundamentals  # noqa: E402
 import signals  # noqa: E402
 import sources  # noqa: E402
 from common import OUT, ROOT, STORE, env, log, now_kst, read_json, write_json  # noqa: E402
@@ -44,12 +45,14 @@ def refresh_macro():
     return macro or read_json("macro.json", {})
 
 
-def write_charts(charts: dict) -> None:
-    """data/charts/{code}.json — 상장폐지 등으로 빠진 종목 파일은 지운다."""
+def write_charts(charts: dict, market: str = "KR") -> None:
+    """data/charts/{code}.json — 같은 시장에서 빠진 종목(상장폐지·지수 제외) 파일은 지운다.
+    국내 코드는 숫자로, 미국 티커는 영문자로 시작한다."""
     d = OUT / "charts"
     d.mkdir(parents=True, exist_ok=True)
     for f in d.glob("*.json"):
-        if f.stem not in charts:
+        same = f.stem[:1].isalpha() == (market == "US")
+        if same and f.stem not in charts:
             f.unlink()
     for code, row in charts.items():
         write_json(f"charts/{code}.json", row)
@@ -89,6 +92,21 @@ def run_daily(today: str):
 
     stocks = build.build_stocks(clean, info, sectors.get("map", {}))
     sector = build.build_sectors(stocks)
+
+    # 기업 정보: KRX 밸류(매일) + DART 분기 실적·재무(캐시)
+    val, fin = {}, {}
+    try:
+        val = fundamentals.krx_valuation(panel["close"].index.max().strftime("%Y%m%d"))
+        log(f"KRX 밸류: {len(val)}종목")
+    except Exception as e:  # noqa: BLE001
+        log(f"KRX 밸류 실패: {e}")
+    try:
+        fin = fundamentals.dart_financials([r["c"] for r in stocks])
+    except Exception as e:  # noqa: BLE001
+        log(f"DART 실패: {e}")
+    for r in stocks:
+        v = val.get(r["c"], {})
+        r.update({"per": v.get("per"), "pbr": v.get("pbr"), "div": v.get("div")})
     try:
         index_hist = sources.krx_index_history()
     except Exception as e:  # noqa: BLE001
@@ -106,9 +124,24 @@ def run_daily(today: str):
         write_json("regime.json", regime)
     vcp = signals.build_vcp(clean["close"], clean["value"], stocks)
     write_json("vcp.json", vcp)
-    write_charts(signals.build_charts(panel, adj, [r["c"] for r in stocks]))
+    charts = signals.build_charts(panel, adj, [r["c"] for r in stocks])
+    for code, row in charts.items():
+        if code in fin or code in val:
+            row["fin"] = {**fin.get(code, {}), "val": val.get(code, {})}
+    write_charts(charts, "KR")
     log(f"시장 국면 {regime.get('score')} / {regime.get('exposure', {}).get('label')}, VCP 후보 {len(vcp['rows'])}종목")
     log(f"일별 데이터 완료: {len(stocks)}종목, 기준일 {asof}")
+
+
+def run_us():
+    """미국 시장 (실패해도 국내 데이터에는 영향 없음)."""
+    try:
+        import us
+        res = us.build(signals, build)
+        if res:
+            write_charts(res["charts"], "US")
+    except Exception as e:  # noqa: BLE001
+        log(f"미국 시장 실패: {e}")
 
 
 def main():
@@ -132,6 +165,7 @@ def main():
     else:
         if slot in ("pre", "close"):
             refresh_macro()
+            run_us()
         if slot == "close":
             run_daily(today)
 

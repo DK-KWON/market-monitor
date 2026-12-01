@@ -149,6 +149,8 @@ def krx_index_history(years: int = 3) -> dict:
     for name, code in (("KOSPI", "1001"), ("KOSDAQ", "2001")):
         df = stock.get_index_ohlcv_by_date(start, end, code)
         out[name] = {"d": [x.strftime("%Y-%m-%d") for x in df.index], "v": df["종가"].astype(float).tolist(),
+                     "o": df["시가"].astype(float).tolist(), "h": df["고가"].astype(float).tolist(),
+                     "l": df["저가"].astype(float).tolist(),
                      "a": df["거래대금"].astype(float).tolist() if "거래대금" in df else []}
         time.sleep(0.4)
     return out
@@ -194,13 +196,26 @@ ECOS_SERIES = [
     ("원/달러", "731Y001", "D", "0000001", "원"),
     ("원/100엔", "731Y001", "D", "0000002", "원"),
 ]
+# (표시명, FRED 코드, 단위, FRED units 변환, 그룹)  units: lin 원값 · pc1 전년 대비 % · chg 전월 대비 변화
 FRED_SERIES = [
-    ("미 국채 2년", "DGS2", "%"),
-    ("미 국채 10년", "DGS10", "%"),
-    ("VIX", "VIXCLS", ""),
-    ("S&P 500", "SP500", ""),
-    ("나스닥 종합", "NASDAQCOM", ""),
-    ("WTI", "DCOILWTICO", "$"),
+    ("미 기준금리 (상단)", "DFEDTARU", "%", "lin", "미국 금리"),
+    ("미 국채 2년", "DGS2", "%", "lin", "미국 금리"),
+    ("미 국채 10년", "DGS10", "%", "lin", "미국 금리"),
+    ("장단기 금리차 (10년-2년)", "T10Y2Y", "%p", "lin", "미국 금리"),
+    ("30년 모기지 금리", "MORTGAGE30US", "%", "lin", "미국 금리"),
+    ("CPI (전년비)", "CPIAUCSL", "%", "pc1", "미국 물가·고용"),
+    ("근원 CPI (전년비)", "CPILFESL", "%", "pc1", "미국 물가·고용"),
+    ("근원 PCE (전년비)", "PCEPILFE", "%", "pc1", "미국 물가·고용"),
+    ("실업률", "UNRATE", "%", "lin", "미국 물가·고용"),
+    ("비농업 고용 (전월비, 천명)", "PAYEMS", "천명", "chg", "미국 물가·고용"),
+    ("신규 실업수당 청구", "ICSA", "건", "lin", "미국 물가·고용"),
+    ("미시간 소비자심리", "UMCSENT", "", "lin", "미국 물가·고용"),
+    ("하이일드 스프레드", "BAMLH0A0HYM2", "%p", "lin", "미국 금융여건"),
+    ("달러 인덱스 (광의)", "DTWEXBGS", "", "lin", "미국 금융여건"),
+    ("VIX", "VIXCLS", "", "lin", "미국 금융여건"),
+    ("S&P 500", "SP500", "", "lin", "미국 금융여건"),
+    ("나스닥 종합", "NASDAQCOM", "", "lin", "미국 금융여건"),
+    ("WTI", "DCOILWTICO", "$", "lin", "미국 금융여건"),
 ]
 
 
@@ -217,7 +232,7 @@ def ecos(years: int = 3) -> dict:
         try:
             rows = requests.get(url, timeout=20).json()["StatisticSearch"]["row"]
             out[name] = {"d": [f"{r['TIME'][:4]}-{r['TIME'][4:6]}-{r['TIME'][6:8]}" for r in rows],
-                         "v": [float(r["DATA_VALUE"]) for r in rows], "unit": unit, "src": "한국은행 ECOS"}
+                         "v": [float(r["DATA_VALUE"]) for r in rows], "unit": unit, "src": "한국은행 ECOS", "group": "국내"}
         except Exception as e:  # noqa: BLE001
             log(f"ECOS {name} 실패: {e}")
     return out
@@ -230,12 +245,14 @@ def fred(years: int = 3) -> dict:
         return {}
     start = (now_kst() - timedelta(days=365 * years)).strftime("%Y-%m-%d")
     out = {}
-    for name, sid, unit in FRED_SERIES:
+    for name, sid, unit, units, group in FRED_SERIES:
         url = ("https://api.stlouisfed.org/fred/series/observations"
-               f"?series_id={sid}&api_key={key}&file_type=json&observation_start={start}")
+               f"?series_id={sid}&api_key={key}&file_type=json&observation_start={start}&units={units}")
         try:
             obs = [o for o in requests.get(url, timeout=20).json()["observations"] if o["value"] != "."]
-            out[name] = {"d": [o["date"] for o in obs], "v": [float(o["value"]) for o in obs], "unit": unit, "src": "FRED"}
+            out[name] = {"d": [o["date"] for o in obs], "v": [float(o["value"]) for o in obs], "unit": unit, "src": "FRED",
+                         "group": group}
         except Exception as e:  # noqa: BLE001
             log(f"FRED {name} 실패: {e}")
+        time.sleep(0.2)
     return out

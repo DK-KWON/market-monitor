@@ -59,6 +59,7 @@ jobs:
           KRX_ID: ${{ secrets.KRX_ID }}
           KRX_PW: ${{ secrets.KRX_PW }}
           ECOS_API_KEY: ${{ secrets.ECOS_API_KEY }}
+          OPENDART_API_KEY: ${{ secrets.OPENDART_API_KEY }}
           FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
         run: |
           # 예약 실행이 늦게 시작돼도 슬롯이 바뀌지 않도록 cron 식으로 슬롯을 고정
