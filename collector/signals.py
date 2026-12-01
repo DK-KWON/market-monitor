@@ -205,53 +205,132 @@ def build_regime(adj_close: pd.DataFrame, index_hist: dict, days: int = 180, mai
 # ───────────────────────── 4. VCP 후보 ─────────────────────────
 VCP_RS_MIN = 70          # RS 70 이상
 VCP_FROM_HIGH = -25      # 52주 고점 대비 -25% 이내
-VCP_SEGMENTS = 3         # 최근 60거래일을 20일씩 3구간으로 나눠
-VCP_SEG_LEN = 20
-VCP_LAST_MAX = 10.0      # 마지막 구간 진폭 10% 이하
-VCP_DRYUP = 0.8          # 최근 10일 거래대금이 50일 평균의 80% 이하
-VCP_LAST_MIN = 1.0       # 마지막 구간 진폭이 1% 미만이면 거래정지로 보고 제외
+VCP_BASE_MAX = 130       # 베이스(조정 구간)는 최근 130거래일 안의 최고점에서 시작
+VCP_BASE_MIN = 15        # 최고점 이후 최소 15거래일(3주)이 지나야 베이스로 본다
+VCP_SWING = 4.0          # 고점/저점으로 인정할 최소 되돌림: max(4%, 하루 평균 진폭(20일)×1.5)
+VCP_SWING_ATR = 1.5
+VCP_LAST_TOL = 1.15       # 마지막 조정은 앞선 가장 얕은 조정의 1.15배 이내
+VCP_REEXPAND = 1.5       # 중간 조정이 그때까지의 가장 얕은 조정의 1.5배를 넘으면 베이스가 다시 넓어진 것으로 보고 제외
+VCP_FIRST_MAX = 50.0     # 첫 조정 폭 8~50%
+VCP_FIRST_MIN = 8.0
+VCP_LAST_MAX = 10.0      # 마지막 조정 폭 10% 이하 (관찰 후보는 15%)
+VCP_WATCH_LAST = 15.0
+VCP_LAST_MIN = 1.5       # 마지막 조정 폭이 이보다 작으면 거래정지·이상치로 보고 제외
+VCP_DRYUP = 0.8          # 최근 10일 거래대금이 50일 평균의 80% 이하 (관찰 후보는 100% 이하)
+VCP_WATCH_DRY = 1.0
+VCP_PIVOT_BELOW = 12.0   # 피벗보다 12% 넘게 아래면 아직 이르다
+VCP_PIVOT_ABOVE = 5.0    # 피벗을 5% 넘게 돌파했으면 이미 늦었다
 
 
-def build_vcp(adj_close: pd.DataFrame, value: pd.DataFrame, stocks: list[dict]) -> dict:
-    """미너비니 VCP 근사: 추세 템플릿 + 구간별 진폭이 줄어들고 거래대금이 마르는 종목.
-    고가·저가 없이 종가만 쓰는 근사치라 실제 차트로 확인해야 한다."""
+def _swings(hi: np.ndarray, lo: np.ndarray, t: float) -> list[tuple[float, float, int, int]]:
+    """hi[0] 이 베이스 최고점일 때, 고가·저가로 지그재그를 그려 (고점, 저점, 고점일, 저점일) 조정 목록을 돌려준다.
+    마지막 조정은 진행 중일 수 있다(저점이 아직 확정되지 않음)."""
+    out = []
+    peak, pi = hi[0], 0
+    trough, ti = lo[0], 0
+    down = True
+    for i in range(1, len(hi)):
+        if down:
+            if lo[i] < trough:
+                trough, ti = lo[i], i
+            elif hi[i] >= trough * (1 + t / 100):         # 반등 확정 → 조정 하나 완성
+                out.append((peak, trough, pi, ti))
+                down, peak, pi = False, hi[i], i
+        else:
+            if hi[i] > peak:
+                peak, pi = hi[i], i
+            elif lo[i] <= peak * (1 - t / 100):           # 되밀림 확정 → 새 조정 시작
+                down, trough, ti = True, lo[i], i
+    if down:
+        out.append((peak, trough, pi, ti))                 # 진행 중인 조정
+    return out
+
+
+def build_vcp(adj_close: pd.DataFrame, value: pd.DataFrame, stocks: list[dict],
+              high: pd.DataFrame | None = None, low: pd.DataFrame | None = None) -> dict:
+    """미너비니 VCP 근사.
+    1) 추세 템플릿(종가 > 50 > 150 > 200일선, 200일선 상승) + RS + 52주 고점 근처
+    2) 최근 130일 최고점부터 고가·저가 지그재그로 조정을 찾아, 첫 조정이 가장 깊고 마지막 2번 이상이 차례로 얕아짐
+    3) 마지막 조정이 작고(≤10%), 거래대금이 마르고, 주가가 피벗(마지막 고점) 근처
+    조건을 다 갖추면 "확인", 거래대금·마지막 조정 폭 중 하나가 덜 된 종목은 "관찰"."""
     by_code = {r["c"]: r for r in stocks}
-    need = VCP_SEGMENTS * VCP_SEG_LEN
     close = adj_close.iloc[-260:]
+    hi_df = (high if high is not None else adj_close).reindex(index=close.index, columns=close.columns)
+    lo_df = (low if low is not None else adj_close).reindex(index=close.index, columns=close.columns)
     ma50, ma150, ma200 = (close.rolling(n).mean().iloc[-1] for n in (50, 150, 200))
     ma200_prev = close.rolling(200).mean().iloc[-22] if len(close) >= 222 else ma200 * np.nan
     rows = []
+    fn = {k: 0 for k in ("전체", "RS·고점 근처", "상승 추세", "3주 이상 베이스", "조정이 차례로 얕아짐", "피벗 근처")}
     for code in close.columns:
         r = by_code.get(code)
-        if not r or (r.get("rs") or 0) < VCP_RS_MIN or (r.get("hi52") is None) or r["hi52"] < VCP_FROM_HIGH:
+        if not r:
             continue
-        c = close[code].dropna()
-        if len(c) < 220:
+        fn["전체"] += 1
+        if (r.get("rs") or 0) < VCP_RS_MIN or (r.get("hi52") is None) or r["hi52"] < VCP_FROM_HIGH:
             continue
-        p = c.iloc[-1]
+        fn["RS·고점 근처"] += 1
+        c = close[code]
+        if c.notna().sum() < 220:
+            continue
+        p = float(c.iloc[-1])
         if not (p > ma50[code] > ma150[code] > ma200[code] and ma200[code] > ma200_prev[code]):
             continue
-        seg = c.iloc[-need:]
-        depths = []
-        for k in range(VCP_SEGMENTS):
-            part = seg.iloc[k * VCP_SEG_LEN:(k + 1) * VCP_SEG_LEN]
-            depths.append(float((part.max() - part.min()) / part.max() * 100))
-        if not all(depths[i] > depths[i + 1] for i in range(len(depths) - 1)) or not VCP_LAST_MIN <= depths[-1] <= VCP_LAST_MAX:
+        fn["상승 추세"] += 1
+        # 고가·저가 (없으면 종가로 채움)
+        h_ = hi_df[code].fillna(c).iloc[-VCP_BASE_MAX:].to_numpy(float)
+        l_ = lo_df[code].fillna(c).iloc[-VCP_BASE_MAX:].to_numpy(float)
+        if np.isnan(h_).any() or np.isnan(l_).any():
             continue
+        i0 = int(np.argmax(h_))
+        if len(h_) - i0 < VCP_BASE_MIN:
+            continue                                        # 최고점이 너무 최근 → 아직 베이스가 아님
+        fn["3주 이상 베이스"] += 1
+        c_ = c.iloc[-VCP_BASE_MAX:].to_numpy(float)
+        rng = np.nanmean(((h_ - l_) / np.where(c_ > 0, c_, np.nan))[-20:]) * 100
+        sw = _swings(h_[i0:], l_[i0:], max(VCP_SWING, VCP_SWING_ATR * (rng if np.isfinite(rng) else 0)))
+        if not sw or any(pk <= 0 for pk, *_ in sw):
+            continue
+        depths = [(pk - tr) / pk * 100 for pk, tr, _, _ in sw]
+        if len(depths) < 2 or depths[0] < max(depths) * 0.85 or not VCP_FIRST_MIN <= depths[0] <= VCP_FIRST_MAX:
+            continue
+        # 첫 조정이 (거의) 가장 깊고, 마지막 조정이 (거의) 가장 얕고, 중간에 다시 크게 넓어지면 안 된다
+        if depths[-1] > min(depths[:-1]) * VCP_LAST_TOL or depths[-1] > depths[0] * 0.75:
+            continue
+        if any(depths[i] > min(depths[:i]) * VCP_REEXPAND for i in range(1, len(depths))):
+            continue
+        fn["조정이 차례로 얕아짐"] += 1
+        tseq = [depths[0]]                                  # 차례로 얕아진 조정만 (T 수), 마지막 조정은 항상 포함
+        for x in depths[1:-1]:
+            if x < tseq[-1]:
+                tseq.append(x)
+        tseq.append(depths[-1])
+        last = depths[-1]
+        if last < VCP_LAST_MIN or last > VCP_WATCH_LAST:
+            continue
+        pivot = float(sw[-1][0])                            # 마지막 조정이 시작된 고점
+        to_pivot = (pivot / p - 1) * 100
+        if to_pivot > VCP_PIVOT_BELOW or to_pivot < -VCP_PIVOT_ABOVE:
+            continue
+        fn["피벗 근처"] += 1
         v = value[code].dropna() if code in value else pd.Series(dtype=float)
-        if len(v) < 10 or (v.iloc[-10:] <= 0).any():   # 최근 10일 중 거래 없는 날이 있으면 제외
+        if len(v) < 50 or (v.iloc[-10:] <= 0).any():       # 최근 10일 중 거래 없는 날이 있으면 제외
             continue
-        dry = float(v.iloc[-10:].mean() / v.iloc[-50:].mean()) if len(v) >= 50 and v.iloc[-50:].mean() > 0 else None
-        if dry is None or dry > VCP_DRYUP:
+        dry = float(v.iloc[-10:].mean() / v.iloc[-50:].mean()) if v.iloc[-50:].mean() > 0 else None
+        if dry is None or dry > VCP_WATCH_DRY:
             continue
-        pivot = float(seg.iloc[-VCP_SEG_LEN:].max())
-        rows.append({"c": code, "n": r["n"], "m": r["m"], "s": r["s"], "p": float(p), "rs": r["rs"], "cap": r["cap"],
-                     "depths": [round(x, 1) for x in depths], "dry": round((dry - 1) * 100, 1),
-                     "pivot": pivot, "to_pivot": round((pivot / p - 1) * 100, 2), "hi52": r["hi52"]})
-    rows.sort(key=lambda x: (x["to_pivot"], -x["rs"]))
-    return {"asof": adj_close.index[-1].strftime("%Y-%m-%d"), "rows": rows,
-            "rules": {"rs_min": VCP_RS_MIN, "from_high": VCP_FROM_HIGH, "segments": VCP_SEGMENTS,
-                      "seg_len": VCP_SEG_LEN, "last_max": VCP_LAST_MAX, "dryup": VCP_DRYUP}}
+        ok_dry, ok_last = dry <= VCP_DRYUP, last <= VCP_LAST_MAX
+        miss = [x for x, ok in (("거래대금", ok_dry), ("마지막 조정 폭", ok_last)) if not ok]
+        rows.append({"c": code, "n": r["n"], "m": r["m"], "s": r["s"], "p": p, "rs": r["rs"], "cap": r["cap"],
+                     "tier": "확인" if not miss else "관찰", "miss": miss,
+                     "depths": [round(float(x), 1) for x in tseq], "swings": len(depths),
+                     "base": len(h_) - i0, "dry": round((dry - 1) * 100, 1),
+                     "pivot": pivot, "to_pivot": round(to_pivot, 2), "hi52": r["hi52"]})
+    rows.sort(key=lambda x: (x["tier"] != "확인", x["to_pivot"], -x["rs"]))
+    fn["확인"] = sum(x["tier"] == "확인" for x in rows)
+    return {"asof": adj_close.index[-1].strftime("%Y-%m-%d"), "rows": rows, "funnel": fn,
+            "rules": {"rs_min": VCP_RS_MIN, "from_high": VCP_FROM_HIGH, "base_max": VCP_BASE_MAX, "swing": VCP_SWING,
+                      "first_min": VCP_FIRST_MIN, "first_max": VCP_FIRST_MAX, "base_min": VCP_BASE_MIN, "watch_dry": VCP_WATCH_DRY, "last_max": VCP_LAST_MAX, "watch_last": VCP_WATCH_LAST, "dryup": VCP_DRYUP,
+                      "pivot_below": VCP_PIVOT_BELOW, "pivot_above": VCP_PIVOT_ABOVE}}
 
 
 # ───────────────────────── 5. 종목별 차트 데이터 ─────────────────────────

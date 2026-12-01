@@ -153,7 +153,10 @@ def run_daily(today: str):
     regime = signals.build_regime(clean["close"], index_hist)
     if regime:
         write_json("regime.json", regime)
-    vcp = signals.build_vcp(clean["close"], clean["value"], stocks)
+    fac = (adj / panel["close"]).reindex(columns=keep)
+    vcp = signals.build_vcp(clean["close"], clean["value"], stocks,
+                            high=None if panel["high"].empty else panel["high"].reindex(columns=keep) * fac,
+                            low=None if panel["low"].empty else panel["low"].reindex(columns=keep) * fac)
     write_json("vcp.json", vcp)
     charts = signals.build_charts(panel, adj, [r["c"] for r in stocks])
     for code, row in charts.items():

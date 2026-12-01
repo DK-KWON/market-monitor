@@ -267,7 +267,7 @@ def build(signals, build_mod) -> dict:
         v = valuation(fin.get(r["c"]), r["p"])
         r.update({k: v.get(k) for k in ("per", "pbr", "roe", "eps")})
     regime = signals.build_regime(c, {"S&P 500": idx.get("S&P 500", {}), "나스닥": idx.get("나스닥", {})}, main="S&P 500")
-    vcp = signals.build_vcp(c, value, stocks)
+    vcp = signals.build_vcp(c, value, stocks, high=px["high"].reindex(columns=tick), low=px["low"].reindex(columns=tick))
     asof = c.index[-1].strftime("%Y-%m-%d")
     write_json("us_market.json", {"asof": asof, "index": idx, "sectors": sectors, "periods": list(build_mod.PERIODS)})
     write_json("us_stocks.json", {"asof": asof, "rows": stocks})

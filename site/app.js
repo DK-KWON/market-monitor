@@ -437,14 +437,31 @@ async function renderScreen(v, params) {
     const d = await get(us_ ? "us_vcp.json" : "vcp.json");
     if (!d) return v.append(h("div", { class: "empty" }, "데이터가 아직 없습니다."));
     const r = d.rules || {};
+    const tier = UI.get("sc.vt", "전체");
+    const rows = d.rows.filter((x) => tier === "전체" || (x.tier || "확인") === tier);
+    const fn = d.funnel ? Object.entries(d.funnel) : [];
+    const nT = (x) => (x.tier ? x.tier : "확인");
     v.append(h("div", { class: "card" },
-      h("details", { class: "more top" }, h("summary", {}, `조건 보기 · 기준일 ${d.asof} · ${d.rows.length}종목`),
-        h("p", { class: "hint" }, `상승 추세(종가 > 50일 > 150일 > 200일선, 200일선 상승), RS ${r.rs_min} 이상, 52주 고점 대비 ${r.from_high}% 이내 종목 중 최근 ${r.segments * r.seg_len}거래일을 ${r.seg_len}일씩 나눴을 때 가격 진폭이 갈수록 줄고(마지막 ${r.last_max}% 이하) 최근 10일 거래대금이 50일 평균보다 ${Math.round((1 - r.dryup) * 100)}% 이상 줄어든 종목. 종가 기준 근사치라 실제 판단 전에는 차트로 확인하세요.`)),
-      d.rows.length ? table(d.rows, [nameCol, { k: "s", t: "섹터", l: true }, { k: "p", t: "종가", f: (x) => priceFmt(x) }, { k: "rs", t: "RS", f: (x) => rsBadge(x.rs) },
-        { k: "depths", t: "구간 진폭", f: (x) => h("span", { class: "mono" }, x.depths.map((y) => `${y}%`).join(" → ")) },
-        { k: "dry", t: "거래대금 변화", f: (x) => pct(x.dry, 0), cls: () => "down" }, { k: "pivot", t: "피벗", f: (x) => priceFmt(x, x.pivot) },
-        { k: "to_pivot", t: "피벗까지", f: (x) => pct(x.to_pivot, 1) }, { k: "cap", t: "시총", f: (x) => capFmt(x) }], { sortKey: null })
-        : h("div", { class: "empty" }, "오늘은 조건을 모두 만족하는 종목이 없습니다.")));
+      fn.length ? h("div", { class: "funnel" }, fn.map(([k, n], i) => h("span", { class: "fn-step" }, i ? h("i", {}, "→") : null, h("b", { class: "mono" }, fmt(n)), " ", k))) : null,
+      h("details", { class: "more lead" }, h("summary", {}, `조건 보기 · 기준일 ${d.asof}`),
+        h("ul", { class: "method" },
+          h("li", {}, `추세: 종가 > 50일 > 150일 > 200일선, 200일선이 한 달 전보다 높음 · RS ${r.rs_min} 이상 · 52주 고점 대비 ${r.from_high}% 이내`),
+          h("li", {}, `베이스: 최근 ${r.base_max ?? 130}거래일 최고점에서 ${r.base_min ?? 15}거래일 이상 지난 조정 구간`),
+          h("li", {}, `조정 찾기: 고가·저가로 최소 ${r.swing ?? 4}%(변동성 큰 종목은 더 크게) 이상 되돌린 고점·저점을 이어 조정을 나눔`),
+          h("li", {}, `수축: 첫 조정 ${r.first_min ?? 8}~${r.first_max ?? 50}%로 (거의) 가장 깊고, 마지막 조정이 (거의) 가장 얕으며, 중간에 다시 크게 넓어지지 않음`),
+          h("li", {}, `확인: 마지막 조정 ${r.last_max}% 이하 + 최근 10일 거래대금이 50일 평균의 ${Math.round(r.dryup * 100)}% 이하 + 주가가 피벗(마지막 고점) 아래 ${r.pivot_below ?? 12}% ~ 위 ${r.pivot_above ?? 5}% 사이`),
+          h("li", {}, `관찰: 마지막 조정이 ${r.watch_last ?? 15}% 이하이지만 10%보다 크거나, 거래대금이 아직 덜 마른 종목`),
+          h("li", {}, "기계적인 근사라 실제 판단 전에는 차트로 꼭 확인하세요"))),
+      h("div", { class: "bar" }, seg(["전체", "확인", "관찰"], tier, (x) => { UI.set("sc.vt", x); route(); })),
+      rows.length ? table(rows, [nameCol, { k: "tier", t: "단계", l: true, f: (x) => h("span", { class: `pill ${nT(x) === "확인" ? "on" : ""}` }, nT(x)) },
+        { k: "s", t: "섹터", l: true }, { k: "p", t: "종가", f: (x) => priceFmt(x) }, { k: "rs", t: "RS", f: (x) => rsBadge(x.rs) },
+        { k: "depths", t: "조정 폭 (T)", l: true, f: (x) => h("span", { class: "mono" }, x.depths.map((y) => `${y}%`).join(" → "), h("small", { class: "muted" }, ` ${x.depths.length}T`)) },
+        { k: "base", t: "베이스", f: (x) => (isNum(x.base) ? `${Math.round(x.base / 5)}주` : "–") },
+        { k: "dry", t: "거래대금 변화", f: (x) => pct(x.dry, 0), cls: (x) => (x.dry <= (r.dryup - 1) * 100 ? "down" : "") },
+        { k: "pivot", t: "피벗", f: (x) => priceFmt(x, x.pivot) },
+        { k: "to_pivot", t: "피벗까지", f: (x) => (x.to_pivot < 0 ? h("span", { class: "up" }, `돌파 ${fmt(-x.to_pivot, 1)}%`) : `${fmt(x.to_pivot, 1)}% 남음`) },
+        { k: "cap", t: "시총", f: (x) => capFmt(x) }], { sortKey: null })
+        : h("div", { class: "empty" }, "조건을 만족하는 종목이 없습니다.")));
     return;
   }
 
