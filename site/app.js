@@ -497,13 +497,14 @@ async function rail() {
 
 /** 국내·미국 공통 탭: 개요 · 섹터 · 종목 */
 const MKT_TABS = ["개요", "섹터", "종목"];
-const mktTabs = (base, tab) => seg(MKT_TABS, tab, (t) => { location.hash = `#${base}?t=${t}`; });
+const mktTabs = (base, tab) => seg(base === "kr" ? [...MKT_TABS, "수급"] : MKT_TABS, tab, (t) => { location.hash = `#${base}?t=${t}`; });
 
 async function renderKR(v, params) {
   const tab = params.get("t") || UI.get("kr.t", "개요");
   UI.set("kr.t", tab);
   const [m, sec, rg, strat, um] = await Promise.all([get("market.json"), get("sector.json"), get("regime.json"), get("strategy.json"), get("us_market.json")]);
   if (!m) return v.append(h("div", { class: "empty" }, "데이터가 아직 없습니다."));
+  if (tab === "수급") return renderFlows(v, params);
   if (tab === "섹터") {
     v.append(pageHead("국내 업종", `WICS 대분류 · 기준일 ${m.asof}`, mktTabs("kr", tab)));
     return renderSector(v, sec, params.get("s"));
@@ -596,6 +597,91 @@ function renderSector(v, sec, want = null) {
   else if (sec.rows[0]) pick([...sec.rows].sort((a, b) => (b[p] ?? -1e9) - (a[p] ?? -1e9))[0].name);
 }
 
+/* ───────── 수급 (외국인·기관 순매수) ───────── */
+const FLOW_C = () => [css("--cat1"), css("--cat2")];   // 외국인 = 파랑, 기관 = 주황
+const flowAmt = (x) => (isNum(x) ? `${x > 0 ? "+" : ""}${Math.abs(x) >= 10000 ? fmt(x / 10000, 2) + "조" : fmt(x) + "억"}` : "–");
+const streakTxt = (n) => (!n ? "–" : `${Math.abs(n)}일 연속 ${n > 0 ? "순매수" : "순매도"}`);
+const streakCell = (n) => (!n ? "–" : h("span", { class: n > 0 ? "up" : "down" }, `${n > 0 ? "+" : "−"}${Math.abs(n)}일`));
+
+/** 외국인·기관 일별 막대 또는 누적 선 (한 축) */
+function flowChart(el, d, f, i, mode = "일별") {
+  const o = baseOpt(), [cf, ci] = FLOW_C();
+  const acc = (a) => { let t = 0; return a.map((x) => (t += x)); };
+  const F = mode === "누적" ? acc(f) : f, I = mode === "누적" ? acc(i) : i;
+  const line = mode === "누적";
+  const ser = (name, data, color) => ({ name, type: line ? "line" : "bar", data: data.map((x) => +(+x).toFixed(1)), showSymbol: false, smooth: false,
+    lineStyle: { width: 2, color }, itemStyle: { color, borderRadius: 2 }, barGap: "8%", barCategoryGap: "30%", emphasis: { focus: "series" } });
+  mount(el, {
+    ...o, grid: { ...o.grid, top: 32 },
+    legend: { top: 0, left: 0, itemWidth: 12, itemHeight: 8, textStyle: { color: css("--text-2"), fontSize: 12 }, data: ["외국인", "기관"] },
+    tooltip: { ...o.tooltip, valueFormatter: (x) => flowAmt(x) },
+    xAxis: { ...o.xAxis, type: "category", data: d.map((x) => x.slice(5)), axisLabel: { ...o.xAxis.axisLabel, hideOverlap: true } },
+    yAxis: { ...o.yAxis, type: "value", axisLabel: { ...o.yAxis.axisLabel, formatter: (x) => (Math.abs(x) >= 10000 ? `${x / 10000}조` : `${x}억`) } },
+    series: [ser("외국인", F, cf), ser("기관", I, ci)],
+  });
+}
+
+async function renderFlows(v, params) {
+  const fl = await get("flows.json");
+  v.append(pageHead("국내 수급", fl ? `외국인·기관 순매수 · KOSPI·KOSDAQ 보통주 · 기준일 ${fl.asof}` : "외국인·기관 순매수", mktTabs("kr", "수급")));
+  if (!fl?.rank) return v.append(h("div", { class: "card empty" }, "수급 데이터를 아직 모으는 중이에요. 다음 마감 수집(16:45) 뒤에 보여요."));
+  const periods = Object.keys(fl.rank);
+  const per = periods.includes(UI.get("fl.p")) ? UI.get("fl.p") : periods.includes("5일") ? "5일" : periods[0];
+  const who = UI.get("fl.w", "외국인"), side = UI.get("fl.s", "buy");
+  const set = (k, x) => { UI.set(k, x); route(); };
+  const R = fl.rank[per];
+
+  // 시장 전체 흐름
+  const tot = fl.total;
+  const sumN = (a, n) => a.slice(-n).reduce((p, c) => p + c, 0);
+  const mode = UI.get("fl.m", "일별");
+  const top = card("시장 전체 순매수", "최근 60거래일 · 억원");
+  const el = h("div", { class: "chart", style: { height: "240px" } });
+  top.body.append(
+    h("div", { class: "kv4 flow-sum" },
+      ...[["1일", 1], ["5일", 5], ["20일", 20]].flatMap(([l, n]) => [
+        box(`외국인 ${l}`, flowAmt(sumN(tot.f, n)), "", sgn(sumN(tot.f, n))), box(`기관 ${l}`, flowAmt(sumN(tot.i, n)), "", sgn(sumN(tot.i, n)))])),
+    h("div", { class: "toolbar", style: { margin: "14px 0 4px" } }, seg(["일별", "누적"], mode, (x) => set("fl.m", x))), el);
+  requestAnimationFrame(() => flowChart(el, tot.d, tot.f, tot.i, mode));
+  v.append(top.el);
+
+  // 순위
+  const k = card(`${who === "동반" ? "외국인·기관 동반" : who} ${side === "buy" ? "순매수" : "순매도"} 상위`, `최근 ${per} 합계`);
+  const rows = R[who]?.[side] || [];
+  const cols = [nameCol, { k: "s", t: "업종", l: true },
+    { k: "v", t: side === "buy" ? "순매수" : "순매도", f: (r) => flowAmt(r.v), cls: (r) => sgn(r.v) },
+    ...(who === "동반" ? [{ k: "f", t: "외국인", f: (r) => flowAmt(r.f) }, { k: "i", t: "기관", f: (r) => flowAmt(r.i) }] : []),
+    { k: "pc", t: "시총 대비", f: (r) => (isNum(r.pc) ? `${fmt(r.pc, 2)}%` : "–") },
+    { k: "sf", t: "외국인 연속", f: (r) => streakCell(r.sf) }, { k: "si", t: "기관 연속", f: (r) => streakCell(r.si) },
+    pctCol("r1d", "오늘"), { k: "rs", t: "RS", f: (r) => rsBadge(r.rs) }];
+  k.body.append(
+    h("div", { class: "toolbar", style: { marginBottom: "10px", flexWrap: "wrap", gap: "8px" } },
+      seg(["외국인", "기관", "동반"], who, (x) => set("fl.w", x)),
+      seg(["순매수", "순매도"], side === "buy" ? "순매수" : "순매도", (x) => set("fl.s", x === "순매수" ? "buy" : "sell")),
+      h("span", { class: "grow" }), seg(periods, per, (x) => set("fl.p", x))),
+    rows.length ? table(rows, cols, { sortKey: null }) : h("div", { class: "empty" }, "해당 종목이 없어요."),
+    h("p", { class: "hint" }, "시총 대비 = 기간 순매수 ÷ 시가총액. 작은 종목에 큰돈이 들어올수록 커져요. 연속 = 오늘까지 같은 방향으로 이어진 거래일 수 (+ 순매수, − 순매도). 동반 = 같은 기간 외국인과 기관이 함께 사거나 판 종목."));
+  v.append(k.el);
+}
+
+/** 종목 차트 탭 아래: 외국인·기관 수급 */
+function flowCard(flow) {
+  const mode = UI.get("stk.flm", "일별");
+  const el = h("div", { class: "chart", style: { height: "220px" } });
+  const sum = (a, n) => a.slice(-n).reduce((p, c) => p + c, 0);
+  const k = card("수급", "외국인·기관 순매수 · 최근 60거래일 · 억원");
+  k.el.style.marginTop = "16px";
+  const segEl = seg(["일별", "누적"], mode, (x) => { UI.set("stk.flm", x); segEl.querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.textContent === x));
+    const c = charts.find((ch) => ch.getDom() === el); if (c) { c.dispose(); charts.splice(charts.indexOf(c), 1); } flowChart(el, flow.d, flow.f, flow.i, x); });
+  k.body.append(
+    h("div", { class: "kv4 flow-sum" },
+      box("외국인", streakTxt(flow.sf), `5일 ${flowAmt(sum(flow.f, 5))} · 20일 ${flowAmt(sum(flow.f, 20))}`, sgn(flow.sf)),
+      box("기관", streakTxt(flow.si), `5일 ${flowAmt(sum(flow.i, 5))} · 20일 ${flowAmt(sum(flow.i, 20))}`, sgn(flow.si))),
+    h("div", { class: "toolbar", style: { margin: "14px 0 4px" } }, segEl, h("span", { class: "grow" }), h("a", { href: "#kr?t=수급", class: "lbl" }, "수급 순위 →")), el);
+  requestAnimationFrame(() => flowChart(el, flow.d, flow.f, flow.i, mode));
+  return k.el;
+}
+
 /* ───────── 종목 ───────── */
 const STOCK_TABS = ["차트", "기업 정보", "그때 샀다면", "매수 계산", "메모"];
 /** 과거 + 최근 봉 데이터를 날짜 기준으로 이어 붙인다 */
@@ -608,6 +694,7 @@ function joinBars(arch, recent) {
     if (recent[k]) out[k] = [...(arch[k] ? arch[k].slice(0, n) : Array(n).fill(null)), ...recent[k]];
   }
   out.fin = recent.fin;
+  out.flow = recent.flow;
   return out;
 }
 async function loadBars(code) {
@@ -720,6 +807,7 @@ async function stockChartTab(v, r, data) {
       stat("20일 평균 거래대금", capFmt(r, "val20")),
       stat("1년 수익률", pct(r.r1y, 1))));
   v.append(h("div", { class: "two" }, chartCard, aside));
+  if (data.flow?.d?.length) v.append(flowCard(data.flow));
 }
 
 /* 기업 정보 탭 */
@@ -1266,6 +1354,110 @@ async function positionSizer(v, r, data) {
 
 /* ───────── 매매 일지 (이 브라우저에만 저장) ───────── */
 const JKEY = "dk.journal";
+const TAGS = ["VCP", "모멘텀", "실적 가속", "저변동성", "눌림목", "돌파", "기타"];
+const MISSES = ["없음", "손절 지연", "추격 매수", "너무 일찍 익절", "계획 없이 매수", "비중 과다", "국면 무시"];
+const daysBetween = (a, b) => (a && b ? Math.round((new Date(b) - new Date(a)) / 864e5) : null);
+
+/** 마감한 매매 성과 분석: 누적 R, R 분포, 묶음별 성적, 습관 점검 */
+function journalStats(closed, rOf, px) {
+  const T = closed.map((t) => ({ ...t, n: t.n || px[t.c]?.n || t.c, r: rOf(t, t.exit), hold: daysBetween(t.date, t.exitDate), us: (px[t.c]?.m || t.m) === "US",
+    pnl: (t.exit - t.entry) * (t.qty || 0) })).filter((t) => isNum(t.r))
+    .sort((a, b) => String(a.exitDate || "").localeCompare(String(b.exitDate || "")) || a.id - b.id);
+  if (!T.length) return h("div");
+  const sum = (a) => a.reduce((p, c) => p + c, 0), avg = (a) => (a.length ? sum(a) / a.length : null);
+  const wins = T.filter((t) => t.r > 0), loss = T.filter((t) => t.r <= 0);
+  const wr = wins.length / T.length, aw = avg(wins.map((t) => t.r)) || 0, al = avg(loss.map((t) => t.r)) || 0;
+  const expR = wr * aw + (1 - wr) * al;
+  // 누적 R · 최대 낙폭 · 최대 연속 손실
+  let acc = 0, peak = 0, mdd = 0, streak = 0, maxStreak = 0;
+  const curve = T.map((t) => {
+    acc += t.r; peak = Math.max(peak, acc); mdd = Math.min(mdd, acc - peak);
+    streak = t.r <= 0 ? streak + 1 : 0; maxStreak = Math.max(maxStreak, streak);
+    return +acc.toFixed(2);
+  });
+  const krPnl = sum(T.filter((t) => !t.us).map((t) => t.pnl)), usPnl = sum(T.filter((t) => t.us).map((t) => t.pnl));
+  const wrap = h("div");
+  wrap.append(secHead("성과 분석", h("span", { class: "lbl" }, `마감 ${T.length}건 기준`)));
+  wrap.append(h("div", { class: "card facts-row" },
+    fact("1회 기대값", `${expR > 0 ? "+" : ""}${fmt(expR, 2)}R`, expR > 0 ? "매매할수록 이익 쪽" : "지금 방식은 매매할수록 손실", sgn(expR)),
+    fact("누적", `${acc > 0 ? "+" : ""}${fmt(acc, 1)}R`,
+      [T.some((t) => !t.us) ? `국내 ${krPnl >= 0 ? "+" : ""}${fmt(krPnl)}원` : "", T.some((t) => t.us) ? `미국 ${usPnl >= 0 ? "+" : "-"}$${fmt(Math.abs(usPnl), 0)}` : ""].filter(Boolean).join(" · "), sgn(acc)),
+    fact("최대 낙폭", `${fmt(mdd, 1)}R`, "누적 R 고점 대비", mdd < 0 ? "down" : ""),
+    fact("최대 연속 손실", `${maxStreak}번`, "이만큼 연달아 져도 버틸 비중인지")));
+
+  const g = h("div", { class: "grid g2", style: { marginTop: "16px" } });
+  const k1 = card("누적 R", "매도일 순서");
+  const el1 = h("div", { class: "chart", style: { height: "220px" } });
+  k1.body.append(el1);
+  requestAnimationFrame(() => {
+    const o = baseOpt(), col = css("--series");
+    mount(el1, { ...o,
+      tooltip: { ...o.tooltip, formatter: (p) => { const t = T[p[0].dataIndex]; return `${t.exitDate || ""} ${t.n}<br>이번 ${t.r > 0 ? "+" : ""}${fmt(t.r, 2)}R · 누적 <b>${fmt(p[0].value, 2)}R</b>`; } },
+      xAxis: { ...o.xAxis, type: "category", data: T.map((t, i) => i + 1) },
+      yAxis: { ...o.yAxis, type: "value", axisLabel: { ...o.yAxis.axisLabel, formatter: (x) => `${x}R` } },
+      series: [{ type: "line", data: curve, symbolSize: 7, lineStyle: { width: 2, color: col }, itemStyle: { color: col },
+        markLine: { silent: true, symbol: "none", data: [{ yAxis: 0 }], lineStyle: { color: css("--text-3"), type: "dashed" }, label: { show: false } } }] });
+  });
+  const B = [["−2R 이하", (r) => r <= -2], ["−2~−1R", (r) => r > -2 && r <= -1.05], ["−1~0R", (r) => r > -1.05 && r <= 0],
+    ["0~1R", (r) => r > 0 && r <= 1], ["1~2R", (r) => r > 1 && r <= 2], ["2~3R", (r) => r > 2 && r <= 3], ["3R 이상", (r) => r > 3]];
+  const cnt = B.map(([, f]) => T.filter((t) => f(t.r)).length);
+  const k2 = card("R 분포", "막대 = 매매 건수");
+  const el2 = h("div", { class: "chart", style: { height: "220px" } });
+  k2.body.append(el2);
+  requestAnimationFrame(() => {
+    const o = baseOpt();
+    mount(el2, { ...o,
+      tooltip: { ...o.tooltip, trigger: "item", axisPointer: undefined, formatter: (p) => `${p.name}<br><b>${p.value}건</b>` },
+      xAxis: { ...o.xAxis, type: "category", data: B.map((b) => b[0]), axisLabel: { ...o.xAxis.axisLabel, interval: 0, fontSize: 10.5, rotate: el2.clientWidth < 480 ? 40 : 0 } },
+      yAxis: { ...o.yAxis, type: "value", minInterval: 1 },
+      series: [{ type: "bar", barWidth: "60%", data: cnt.map((n, i) => ({ value: n, itemStyle: { color: i < 3 ? css("--down") : css("--up"), borderRadius: [4, 4, 0, 0] } })),
+        label: { show: true, position: "top", color: css("--text-2"), fontSize: 11, formatter: (p) => (p.value ? p.value : "") } }] });
+  });
+  g.append(k1.el, k2.el);
+  wrap.append(g);
+
+  // 묶음별 성적
+  const groupBy = (keyFn) => {
+    const m = new Map();
+    for (const t of T) { const k = keyFn(t); if (!k) continue; if (!m.has(k)) m.set(k, []); m.get(k).push(t); }
+    return [...m].map(([k, a]) => ({ k, n: a.length, wr: a.filter((t) => t.r > 0).length / a.length * 100, ar: avg(a.map((t) => t.r)), sr: sum(a.map((t) => t.r)) }));
+  };
+  const holdKey = (t) => (!isNum(t.hold) ? null : t.hold <= 5 ? "1~5일" : t.hold <= 20 ? "6~20일" : t.hold <= 60 ? "21~60일" : "61일 이상");
+  const views = { "전략": (t) => t.tag || "미지정", "보유 기간": holdKey, "실수 유형": (t) => t.miss || "미지정",
+    "시장": (t) => (t.us ? "미국" : px[t.c]?.m || "국내"), "업종": (t) => px[t.c]?.s || "기타" };
+  const gv = Object.keys(views).includes(UI.get("jr.g")) ? UI.get("jr.g") : "전략";
+  const k3 = card("묶음별 성적", "어디서 벌고 어디서 잃는지");
+  const body3 = h("div");
+  const draw = (x) => body3.replaceChildren(table(groupBy(views[x]), [{ k: "k", t: x, l: true }, { k: "n", t: "건수" },
+    { k: "wr", t: "승률", f: (r) => `${fmt(r.wr, 0)}%` },
+    { k: "ar", t: "평균 R", f: (r) => `${r.ar > 0 ? "+" : ""}${fmt(r.ar, 2)}R`, cls: (r) => sgn(r.ar) },
+    { k: "sr", t: "합계 R", f: (r) => `${r.sr > 0 ? "+" : ""}${fmt(r.sr, 1)}R`, cls: (r) => sgn(r.sr) }], { sortKey: "sr" }));
+  const segEl = seg(Object.keys(views), gv, (x) => { UI.set("jr.g", x); segEl.querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.textContent === x)); draw(x); });
+  k3.body.append(h("div", { class: "toolbar", style: { marginBottom: "10px" } }, segEl), body3);
+  draw(gv);
+
+  // 습관 점검
+  const hw = avg(wins.map((t) => t.hold).filter(isNum)), hl = avg(loss.map((t) => t.hold).filter(isNum));
+  const big = T.filter((t) => t.r < -1.1).length;
+  const missTop = groupBy((t) => (t.miss && t.miss !== "없음" ? t.miss : null)).sort((a, b) => b.n - a.n)[0];
+  const tagged = T.filter((t) => t.miss).length;
+  const checks = [
+    [!wins.length || !loss.length ? "mid" : aw >= Math.abs(al) * 1.5 ? "ok" : aw >= Math.abs(al) ? "mid" : "no", "이익을 손실보다 크게",
+      `평균 이익 +${fmt(aw, 2)}R vs 평균 손실 ${fmt(al, 2)}R${loss.length && wins.length && aw < Math.abs(al) ? " · 이익을 너무 빨리 확정하고 있어요" : ""}`],
+    [!isNum(hw) || !isNum(hl) ? "mid" : hw >= hl ? "ok" : "no", "이긴 종목을 더 오래",
+      isNum(hw) && isNum(hl) ? `이긴 매매 평균 ${fmt(hw, 0)}일 · 진 매매 평균 ${fmt(hl, 0)}일 보유${hw < hl ? " · 손실은 끌고 이익은 자르는 패턴" : ""}` : "이긴 매매와 진 매매가 모두 있어야 비교돼요"],
+    [big === 0 ? "ok" : big <= T.length * 0.1 ? "mid" : "no", "손절 지키기", `계획한 손실(−1R)보다 크게 잃은 매매 ${big}건 / ${T.length}건`],
+    [!tagged ? "mid" : missTop ? "no" : "ok", "가장 잦은 실수",
+      missTop ? `${missTop.k} ${missTop.n}번 · 그 매매들의 합계 ${missTop.sr > 0 ? "+" : ""}${fmt(missTop.sr, 1)}R` : tagged ? "기록된 실수가 없어요" : "마감 표의 '실수' 칸을 채우면 패턴이 보여요"],
+  ];
+  const ST = { ok: ["good", "좋음"], no: ["att", "점검"], mid: ["", "보통"] };
+  const k4 = card("습관 점검", "미너비니·오닐식 손익 관리 기준");
+  k4.body.append(h("ul", { class: "checklist" }, checks.map(([st, t, d]) => h("li", {},
+    h("span", { class: `pill ${ST[st][0]}`, style: { minWidth: "44px", textAlign: "center", alignSelf: "flex-start" } }, ST[st][1]),
+    h("div", {}, h("b", {}, t), h("div", { class: "lbl", style: { marginTop: "2px" } }, d))))));
+  wrap.append(h("div", { class: "grid g2", style: { marginTop: "16px" } }, k3.el, k4.el));
+  return wrap;
+}
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 function addTrade(t) { const j = LS.get(JKEY, []); j.push({ id: Date.now(), ...t, status: "open" }); LS.set(JKEY, j); }
 
@@ -1287,6 +1479,9 @@ async function renderJournal(v) {
   const rOf = (t, p) => (isNum(p) ? (p - t.entry) / (t.entry - t.stop) : null);
   const open = j.filter((t) => t.status === "open"), closed = j.filter((t) => t.status === "closed");
   const mk = (t) => ({ ...t, m: px[t.c]?.m || t.m });
+  const pick = (x, key, opts) => h("select", { class: "note-in", style: { width: "auto" }, onclick: (e) => e.stopPropagation(),
+    onchange: (e) => { const t = j.find((y) => y.id === x.id); t[key] = e.target.value; LS.set(JKEY, j); if (t.status === "closed") route(); } },
+    ["", ...opts].map((o) => h("option", { value: o, selected: (x[key] || "") === o ? true : null }, o || "—")));
 
   // 보유 중
   const k1 = card("보유 중", `${open.length}종목`, "종가 기준");
@@ -1298,6 +1493,7 @@ async function renderJournal(v) {
     { k: "stop", t: "손절가", f: (x) => priceFmt(x, x.stop) },
     { k: "toStop", t: "손절까지", f: (x) => (!isNum(x.toStop) ? "–" : x.toStop >= 0 ? h("span", { class: "pill off" }, "손절선 이탈") : `${fmt(x.toStop, 1)}%`) },
     { k: "qty", t: "수량", f: (x) => fmt(x.qty) },
+    { k: "tag", t: "전략", l: true, f: (x) => pick(x, "tag", TAGS) },
     { k: "id", t: "", f: (x) => h("span", { class: "row-act" },
       h("button", { class: "ghost", title: "손절가를 매수가로 올리기", onclick: (e) => { e.stopPropagation(); const t = j.find((y) => y.id === x.id); t.stop = t.entry; save(); } }, "본전 손절"),
       h("button", { class: "ghost", onclick: (e) => { e.stopPropagation(); const t = j.find((y) => y.id === x.id); Object.assign(t, { status: "closed", exit: isNum(x.p) ? x.p : t.entry, exitDate: today() }); save(); } }, "현재가 매도"),
@@ -1315,12 +1511,17 @@ async function renderJournal(v) {
     fact("평균 이익 · 손실", rs.length ? `${wins.length ? fmt(sum(wins) / wins.length, 2) : 0}R · ${loss.length ? fmt(sum(loss) / loss.length, 2) : 0}R` : "–"),
     fact("손익비 (PF)", loss.length && sum(loss) < 0 ? fmt(sum(wins) / -sum(loss), 2) : "–", "1보다 커야 수익"),
     fact("-1R보다 크게 잃은 매매", `${rs.filter((x) => x < -1.1).length}건`, "손절을 안 지킨 횟수")));
+  if (closed.length) v.append(journalStats(closed, rOf, px));
   if (closed.length) {
-    const k2 = card("마감한 매매");
+    const k2 = card("마감한 매매", "매도가·전략·실수를 고치면 위 분석에 바로 반영돼요");
+    k2.el.style.marginTop = "16px";
     k2.body.append(table(closed.map((t) => ({ ...mk(t), ret: (t.exit / t.entry - 1) * 100, r: rOf(t, t.exit) })).reverse(), [
       nameCol, { k: "date", t: "매수일", l: true }, { k: "exitDate", t: "매도일", l: true },
-      { k: "entry", t: "매수가", f: (x) => priceFmt(x, x.entry) }, { k: "exit", t: "매도가", f: (x) => priceFmt(x, x.exit) },
+      { k: "entry", t: "매수가", f: (x) => priceFmt(x, x.entry) }, { k: "exit", t: "매도가", f: (x) => h("input", { class: "note-in num", style: { width: "96px", textAlign: "right" }, type: "number", value: isUS(x) ? +(+x.exit).toFixed(2) : Math.round(x.exit), onclick: (e) => e.stopPropagation(),
+        onchange: (e) => { const t = j.find((y) => y.id === x.id); if (+e.target.value > 0) { t.exit = +e.target.value; save(); } } }) },
       pctCol("ret", "수익률", 20), { k: "r", t: "R", f: (x) => `${x.r > 0 ? "+" : ""}${fmt(x.r, 2)}R`, cls: (x) => sgn(x.r) },
+      { k: "tag", t: "전략", l: true, f: (x) => pick(x, "tag", TAGS) },
+      { k: "miss", t: "실수", l: true, f: (x) => pick(x, "miss", MISSES) },
       { k: "note", t: "메모", l: true, f: (x) => h("input", { class: "note-in", value: x.note || "", placeholder: "무엇을 잘했고 무엇을 놓쳤나", onclick: (e) => e.stopPropagation(),
         onchange: (e) => { const t = j.find((y) => y.id === x.id); t.note = e.target.value; LS.set(JKEY, j); } }) },
       { k: "id", t: "", f: (x) => h("button", { class: "ghost", onclick: (e) => { e.stopPropagation(); j = j.filter((y) => y.id !== x.id); save(); } }, "×") }], { sortKey: null }));

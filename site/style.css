@@ -363,3 +363,13 @@ details.more summary { cursor: pointer; color: var(--text-2); font-size: 13px; }
 .kv4 .box .lbl { white-space: normal; }
 .cols > div { min-width: 0; }
 @media (max-width: 640px) { .cols { gap: 3px; } .cols span { font-size: 9.5px; letter-spacing: -.02em; } }
+/* 수급: 외국인 = 범주 1(파랑), 기관 = 범주 2(주황). 검증된 기본 팔레트 */
+:root, :root[data-theme="light"] { --cat1: #257de0; --cat2: #f47230; }
+:root[data-theme="dark"] { --cat1: #338ced; --cat2: #e76624; }
+.flow-sum { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-top: 0; }
+@media (min-width: 900px) { .card .flow-sum:has(> :nth-child(6)) { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
+.stack > .card + .card, #view > div > .card + .card { margin-top: 16px; }
+td select.note-in { width: auto !important; min-width: 0; max-width: 140px; }
+td input.note-in.num { width: 104px !important; min-width: 0; }
+.checklist li > .pill { flex: none; margin-right: 2px; }
+.checklist li:has(> .pill) { display: flex; gap: 10px; align-items: flex-start; }

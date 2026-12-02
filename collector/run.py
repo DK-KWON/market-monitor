@@ -17,6 +17,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import build  # noqa: E402
+import flows  # noqa: E402
 import fundamentals  # noqa: E402
 import signals  # noqa: E402
 import sources  # noqa: E402
@@ -103,6 +104,14 @@ def run_daily(today: str):
     write_json("_info.json", info)
     sources.save_panel(panel)
 
+    # 수급(외국인·기관 순매수): 빠진 날만 KRX 에서 채움
+    fl = {}
+    try:
+        fl = flows.update(flows.load(), panel["close"].index)
+        flows.save(fl)
+    except Exception as e:  # noqa: BLE001
+        log(f"수급 수집 실패: {e}")
+
     sectors = read_json("_wics.json", {})
     if len(sectors.get("map") or {}) < 100 or sectors.get("asof", "")[:6] != today[:6] or now_kst().weekday() == 0:
         try:
@@ -156,12 +165,23 @@ def run_daily(today: str):
                             high=None if panel["high"].empty else panel["high"].reindex(columns=keep) * fac,
                             low=None if panel["low"].empty else panel["low"].reindex(columns=keep) * fac, min_val20=MIN_VAL20)
     write_json("vcp.json", vcp)
+    flow_per = {}
+    try:
+        if fl:
+            flow_out, flow_per = flows.build(fl, stocks)
+            if flow_out:
+                write_json("flows.json", flow_out)
+                log(f"수급: {flow_out['days']}거래일, 기준일 {flow_out['asof']}")
+    except Exception as e:  # noqa: BLE001
+        log(f"수급 집계 실패: {e}")
     write_strategies("strategy.json", clean["close"], clean["value"], stocks, fin, MIN_VAL20 * 1e8, MIN_VAL20)
     charts = signals.build_charts(panel, adj, [r["c"] for r in stocks])
     sc = company_scores(stocks, fin)
     for code, row in charts.items():
         if code in fin or code in val:
             row["fin"] = {**fin.get(code, {}), "val": val.get(code, {}), **sc.get(code, {})}
+        if code in flow_per:
+            row["flow"] = flow_per[code]
     write_charts(charts, "KR")
     arch = signals.build_charts(panel, adj, [r["c"] for r in stocks], part="arch")
     write_charts(arch, "KR", "charts_arch", arch_targets("KR", adj.index[0].strftime("%Y-%m-%d"), list(arch), events))
