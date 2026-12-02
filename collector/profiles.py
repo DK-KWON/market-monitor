@@ -145,7 +145,10 @@ def _cik_map() -> dict[str, str]:
     cached = read_json("_sec_cik.json", {})
     if cached.get("map") and cached.get("date", "")[:6] == now_kst().strftime("%Y%m"):
         return cached["map"]
-    r = requests.get("https://www.sec.gov/files/company_tickers.json", headers=SEC_UA, timeout=30).json()
+    resp = requests.get("https://www.sec.gov/files/company_tickers.json", headers=SEC_UA, timeout=30)
+    if resp.status_code != 200 or "json" not in resp.headers.get("content-type", ""):
+        raise RuntimeError(f"SEC 응답 {resp.status_code} {resp.headers.get('content-type')} {resp.text[:120]!r}")
+    r = resp.json()
     m = {v["ticker"].upper().replace(".", "-"): str(v["cik_str"]).zfill(10) for v in r.values()}
     write_json("_sec_cik.json", {"date": now_kst().strftime("%Y%m%d"), "map": m})
     return m
@@ -165,6 +168,25 @@ def _sec_filings(cik: str) -> list[dict]:
         seen[form] = seen.get(form, 0) + 1
         url = f"https://www.sec.gov/Archives/edgar/data/{int(cik)}/{acc.replace('-', '')}/{doc}"
         out.append({"f": form, "d": d, "u": url, "x": desc or None})
+        if len(out) >= 16:
+            break
+    return out
+
+
+def _yahoo_filings(t: str) -> list[dict]:
+    """SEC 가 GitHub 서버를 막을 때 대신 쓰는 Yahoo 의 SEC 공시 목록 (EDGAR 링크 포함)."""
+    import yfinance as yf
+    out, seen = [], {}
+    for f in (yf.Ticker(t).sec_filings or []):
+        form = f.get("type")
+        if form not in SEC_FORMS:
+            continue
+        cap = {"8-K": 6, "10-Q": 3, "6-K": 4}.get(form, 2)
+        if seen.get(form, 0) >= cap:
+            continue
+        seen[form] = seen.get(form, 0) + 1
+        url = (f.get("exhibits") or {}).get(form) or f.get("edgarUrl")
+        out.append({"f": form, "d": str(f.get("date")), "u": url, "x": f.get("title") or None})
         if len(out) >= 16:
             break
     return out
@@ -208,7 +230,20 @@ def us_profiles(tickers: list[str]) -> dict[str, dict]:
                 log(f"  SEC {t} 실패: {e}")
             time.sleep(0.15)        # SEC 권장: 초당 10건 이하
     except Exception as e:  # noqa: BLE001
-        log(f"SEC 공시 실패: {e}")
+        log(f"SEC 공시 실패 → Yahoo 로 대신 받음: {e}")
+        order = sorted(tickers, key=lambda t: age(t, "sec_updated"))
+        for t in [t for t in order if cache.get(t, {}).get("sec_updated") != today][:SEC_BATCH]:
+            try:
+                fl = _yahoo_filings(t)
+                if fl:
+                    cache.setdefault(t, {}).update({"filings": fl})
+                    n_sec += 1
+                cache.setdefault(t, {})["sec_updated"] = today
+            except Exception as e2:  # noqa: BLE001
+                if "Rate" in type(e2).__name__ or "Too Many" in str(e2):
+                    log(f"  야후 호출 제한 → 공시 {n_sec}개에서 멈춤")
+                    break
+            time.sleep(0.4)
     write_json("_profile_us.json", cache)
     have = sum(1 for t in tickers if cache.get(t, {}).get("desc"))
     log(f"미국 기업 소개: 사업 설명 오늘 {ok}개 (보유 {have}/{len(tickers)}), SEC 공시 {n_sec}개 갱신")
