@@ -329,6 +329,53 @@ function strategyGuide(rg, strat) {
       h("a", { href: "#screen", onclick: go("전략 성적표"), class: "muted" }, " 전략 성적표 보기")));
 }
 
+/* ───────── 시황 노트 (텔레그램 공개 채널) ───────── */
+let TG = null;
+async function getTelegram() {
+  if (TG) return TG;
+  if (!CFG.TELEGRAM_URL) return null;
+  try { const r = await fetch(CFG.TELEGRAM_URL); TG = r.ok ? await r.json() : null; } catch { TG = null; }
+  return TG;
+}
+/** 글 본문: 줄바꿈 유지, 링크만 a 태그로 (HTML 은 넣지 않음) */
+function tgText(s) {
+  const out = [];
+  for (const part of s.split(/(https?:\/\/[^\s]+)/g)) {
+    if (/^https?:\/\//.test(part)) out.push(h("a", { href: part, target: "_blank", rel: "noopener" }, part.replace(/^https?:\/\//, "").slice(0, 40)));
+    else if (part) out.push(part);
+  }
+  return out;
+}
+function tgWhen(iso) {
+  const d = new Date(iso), now = new Date(), m = Math.round((now - d) / 60000);
+  if (m < 60) return `${Math.max(1, m)}분 전`;
+  if (m < 60 * 24) return `${Math.round(m / 60)}시간 전`;
+  return `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+}
+async function telegramCard(v, n = 5) {
+  const ch = CFG.TELEGRAM_CHANNEL || "dk_kwon";
+  const k = card("시황 노트", "텔레그램", h("a", { href: `https://t.me/${ch}`, target: "_blank", rel: "noopener" }, `@${ch} 구독 ↗`));
+  k.el.classList.add("tg-card");
+  v.append(k.el);
+  const d = await getTelegram();
+  const posts = (d?.posts || []).slice(0, n);
+  if (!d || d.error) return k.el.remove();          // 워커가 아직 준비되지 않았으면 칸을 숨김
+  if (!posts.length) return k.body.append(h("div", { class: "empty" }, "아직 올라온 글이 없어요."));
+  k.body.append(h("div", { class: "tg-list" }, posts.map((p) => {
+    const nl = p.text.indexOf("\n");
+    const head = nl > 0 && nl <= 60 ? p.text.slice(0, nl) : "", rest = head ? p.text.slice(nl + 1) : p.text;
+    const long = rest.length > 220;
+    const body = h("div", { class: `tg-text${long ? " clamp" : ""}` }, tgText(rest));
+    return h("article", { class: "tg-post" },
+      h("div", { class: "tg-meta" }, h("span", {}, tgWhen(p.date)), p.views ? h("span", {}, `조회 ${p.views}`) : null,
+        h("a", { href: p.url, target: "_blank", rel: "noopener" }, "원문 ↗")),
+      p.photo ? h("img", { class: "tg-photo", src: p.photo, alt: "", loading: "lazy" }) : null,
+      head ? h("b", { class: "tg-head" }, head) : null,
+      body,
+      long ? h("button", { class: "ghost tg-more", onclick: (e) => { body.classList.toggle("clamp"); e.currentTarget.textContent = body.classList.contains("clamp") ? "더 보기" : "접기"; } }, "더 보기") : null);
+  })));
+}
+
 /* ───────── 국내 ───────── */
 async function renderKR(v, params) {
   const tab = params.get("t") || UI.get("kr.t", "개요");
@@ -355,6 +402,7 @@ async function renderKR(v, params) {
   }
   g.append(moversCard({ 상승: m.movers.gainers, 하락: m.movers.losers, "RS 급상승": m.movers.rs_up }, "kr.mv", "시총 1,000억 이상"));
   v.append(secHead("오늘의 흐름"), g);
+  await telegramCard(v);
 }
 
 /** 특징 종목 카드 (탭) */

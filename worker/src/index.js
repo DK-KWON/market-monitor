@@ -1,7 +1,9 @@
 /**
  * 실시간 시세 중계 (Cloudflare Worker)
  *
- *   GET /quotes  →  { ts, session, items: [{ key, name, value, chg, chg_pct, up, down, kind }] }
+ *   GET /quotes    →  { ts, session, items: [{ key, name, value, chg, chg_pct, up, down, kind }] }
+ *   GET /telegram  →  { ts, channel, title, posts: [{ id, url, date, text, views, photo }] }
+ *                     공개 텔레그램 채널(t.me/s/채널)의 최근 글. 키 필요 없음. 5분 캐시
  *
  * - KIS 앱키·시크릿은 Worker 비밀값(secret)으로만 보관 → 브라우저에는 절대 노출되지 않음
  * - 접근 토큰은 KV 에 저장해 24시간 재사용 (KIS 토큰 발급은 1분 1회 제한)
@@ -103,10 +105,71 @@ function cors(env, req) {
   };
 }
 
+
+/* ───────── 텔레그램 공개 채널 최근 글 ───────── */
+const ENT = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
+const decode = (s) => s.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, e) =>
+  e[0] === "#" ? String.fromCodePoint(e[1] === "x" || e[1] === "X" ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10)) : (ENT[e.toLowerCase()] ?? m));
+
+async function fetchTelegram(channel) {
+  const r = await fetch(`https://t.me/s/${channel}`, { headers: { "user-agent": "Mozilla/5.0 (market-monitor)", "accept-language": "ko" } });
+  if (!r.ok) throw new Error(`t.me ${r.status}`);
+  const posts = [];
+  let cur = null, title = "";
+  let inText = 0, textDone = false, inReply = 0;
+  const rw = new HTMLRewriter()
+    .on("meta[property='og:title']", { element(e) { title = e.getAttribute("content") || title; } })
+    .on("div.tgme_widget_message[data-post]", { element(e) {
+      cur = { id: Number((e.getAttribute("data-post") || "").split("/")[1]) || 0, text: "", date: null, views: null, photo: null };
+      cur.url = `https://t.me/${channel}/${cur.id}`;
+      posts.push(cur); textDone = false;
+    } })
+    .on(".tgme_widget_message_reply", { element(e) { inReply++; e.onEndTag(() => { inReply--; }); } })   // 답장 인용문은 건너뜀
+    .on("div.tgme_widget_message_text", { element(e) {
+      if (!cur || textDone || inReply) return;
+      inText++;
+      e.onEndTag(() => { inText--; textDone = true; });
+    }, text(t) { if (cur && inText > 0 && !textDone) cur.text += t.text; } })
+    .on("div.tgme_widget_message_text br", { element() { if (cur && inText > 0 && !textDone) cur.text += "\n"; } })
+    .on("a.tgme_widget_message_photo_wrap", { element(e) {
+      const m = /url\('([^']+)'\)/.exec(e.getAttribute("style") || "");
+      if (cur && m && !cur.photo) cur.photo = m[1];
+    } })
+    .on("span.tgme_widget_message_views", { text(t) { if (cur) cur.views = ((cur.views || "") + t.text).trim(); } })
+    .on("time[datetime]", { element(e) { if (cur && !cur.date) cur.date = e.getAttribute("datetime"); } });
+  await rw.transform(r).arrayBuffer();
+  const out = posts.filter((p) => p.id && (p.text.trim() || p.photo))
+    .map((p) => ({ ...p, text: decode(p.text).replace(/\n{3,}/g, "\n\n").trim() }))
+    .sort((a, b) => b.id - a.id).slice(0, 20);
+  return { channel, title: decode(title), posts: out };
+}
+
+async function cached(req, env, ctx, key, ttl, make) {
+  const cache = caches.default;
+  const cacheKey = new Request(`${new URL(req.url).origin}/${key}`, { method: "GET" });
+  let res = await cache.match(cacheKey);
+  if (!res) {
+    let body, status = 200;
+    try { body = { ts: new Date().toISOString(), ...(await make()) }; }
+    catch (e) { body = { ts: new Date().toISOString(), error: String(e.message || e) }; status = 502; }
+    res = new Response(JSON.stringify(body), {
+      status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": `public, max-age=${status === 200 ? ttl : 10}` },
+    });
+    if (status === 200) ctx.waitUntil(cache.put(cacheKey, res.clone()));
+  }
+  const out = new Response(res.body, res);
+  for (const [k, v] of Object.entries(cors(env, req))) out.headers.set(k, v);
+  return out;
+}
+
 export default {
   async fetch(req, env, ctx) {
     const url = new URL(req.url);
     if (req.method === "OPTIONS") return new Response(null, { headers: cors(env, req) });
+    if (url.pathname === "/telegram") {
+      const ch = (env.TELEGRAM_CHANNEL || "dk_kwon").replace(/[^A-Za-z0-9_]/g, "");
+      return cached(req, env, ctx, `telegram-${ch}`, Number(env.TELEGRAM_CACHE_SEC || 300), () => fetchTelegram(ch));
+    }
     if (url.pathname !== "/quotes") return new Response("not found", { status: 404 });
 
     const sess = session();
