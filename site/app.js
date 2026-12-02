@@ -702,9 +702,10 @@ function companyInfo(v, r, fin) {
   const roe = val.roe ?? (isNum(niTTM) && fin.equity > 0 ? niTTM / fin.equity * 100 : null);
   const debt = fin.liab && fin.equity > 0 ? fin.liab / fin.equity * 100 : null;
   v.append(h("div", { class: "card facts-row" },
-    fact("PER", isNum(val.per) ? `${fmt(val.per, 1)}배` : "–", us_ ? "최근 4분기 EPS" : ""),
-    fact("PBR", isNum(val.pbr) ? `${fmt(val.pbr, 2)}배` : "–"),
-    fact("EPS", isNum(val.eps) ? (us_ ? `$${fmt(val.eps, 2)}` : fmt(val.eps)) : "–"),
+    fact("PER", isNum(val.per) ? `${fmt(val.per, 1)}배` : val.loss ? "적자" : "–",
+      us_ ? "최근 4분기 EPS" : val.basis === "ttm" ? `최근 4분기 순이익 기준${isNum(val.per_krx) ? ` · KRX 공시 ${fmt(val.per_krx, 1)}배(직전 연도)` : ""}` : "KRX 공시(직전 연도)"),
+    fact("PBR", isNum(val.pbr) ? `${fmt(val.pbr, 2)}배` : "–", !us_ && isNum(val.pbr_krx) && val.pbr !== val.pbr_krx ? `최근 분기 자본 기준 · KRX ${fmt(val.pbr_krx, 2)}배` : ""),
+    fact("EPS", isNum(val.eps) ? (us_ ? `$${fmt(val.eps, 2)}` : fmt(val.eps)) : "–", us_ ? "" : "직전 사업연도"),
     fact("배당수익률", isNum(val.div) ? `${fmt(val.div, 2)}%` : "–"),
     fact("ROE", isNum(roe) ? `${fmt(roe, 1)}%` : "–", isNum(roe) && !val.roe ? "최근 4분기" : ""),
     fact("부채비율", isNum(debt) ? `${fmt(debt, 0)}%` : "–", fin.asof ? `${fin.asof} 기준` : "")));

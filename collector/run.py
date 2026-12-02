@@ -135,9 +135,7 @@ def run_daily(today: str):
         fin = fundamentals.dart_financials([r["c"] for r in stocks])
     except Exception as e:  # noqa: BLE001
         log(f"DART 실패: {e}")
-    for r in stocks:
-        v = val.get(r["c"], {})
-        r.update({"per": v.get("per"), "pbr": v.get("pbr"), "div": v.get("div")})
+    apply_valuation(stocks, val, fin, panel["mcap"])
     try:
         index_hist = sources.krx_index_history()
     except Exception as e:  # noqa: BLE001
@@ -168,6 +166,34 @@ def run_daily(today: str):
     write_charts(arch, "KR", "charts_arch", arch_targets("KR", adj.index[0].strftime("%Y-%m-%d"), list(arch), events))
     log(f"시장 국면 {regime.get('score')} / {regime.get('exposure', {}).get('label')}, VCP 후보 {len(vcp['rows'])}종목")
     log(f"일별 데이터 완료: {len(stocks)}종목, 기준일 {asof}")
+
+
+def apply_valuation(stocks, val, fin, mcap):
+    """PER·PBR 을 최근 4분기 실적 기준으로 다시 계산한다.
+    KRX 가 주는 PER·PBR 은 '직전 사업연도' EPS·BPS 기준이라, 올해 이익이 크게 바뀐 회사는 실제와 크게 어긋난다
+    (예: 이익이 몇 배로 늘면 PER 이 실제보다 몇 배 높게 나옴).
+    시총은 보통주 + 우선주를 합친 값, 이익·자본은 DART 연결 기준(비지배지분 포함)이라 근사치다."""
+    last = mcap.iloc[-1].dropna() / 1e8                       # 억원
+    total = last.groupby(last.index.str[:5]).sum()            # 같은 회사의 보통주·우선주 합
+    n_ttm = 0
+    for r in stocks:
+        code = r["c"]
+        v = val.setdefault(code, {})
+        v["per_krx"], v["pbr_krx"] = v.get("per"), v.get("pbr")
+        f = fin.get(code) or {}
+        cap = float(total.get(code[:5], r.get("cap") or 0)) or None
+        ni = [x for x in (f.get("ni") or [])[-4:] if x is not None]
+        eq = f.get("equity")
+        if cap and len(ni) == 4:
+            ttm = sum(ni)
+            v["per"] = round(cap / ttm, 1) if ttm > 0 else None    # 적자면 PER 없음
+            v["loss"] = ttm <= 0
+            v["basis"] = "ttm"
+            n_ttm += 1
+        if cap and eq and eq > 0:
+            v["pbr"] = round(cap / eq, 2)
+        r.update({"per": v.get("per"), "pbr": v.get("pbr"), "div": v.get("div")})
+    log(f"PER·PBR 최근 4분기 기준 재계산: {n_ttm}종목")
 
 
 MIN_VAL20 = 10   # 국내 유동성 기준: 20일 평균 거래대금 10억원 이상
