@@ -9,9 +9,6 @@ ALLOWED_ORIGINS = "*"
 CACHE_SEC = "15"
 # 실시간으로 볼 종목 (선택, 최대 10개). "코드:이름" 을 쉼표로 구분
 STOCKS = "005930:삼성전자,000660:SK하이닉스"
-# 시황글을 가져올 공개 텔레그램 채널 (t.me/ 뒤 이름)
-TELEGRAM_CHANNEL = "dk_kwon"
-TELEGRAM_CACHE_SEC = "300"
 
 # 토큰 저장용 KV. `npx wrangler kv namespace create KV` 로 만든 id 를 넣으세요.
 [[kv_namespaces]]

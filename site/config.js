@@ -2,7 +2,6 @@
 window.MM_CONFIG = {
   QUOTES_URL: "https://market-monitor-quotes.dongkyu5326.workers.dev/quotes",
   POLL_SEC: 15,
-  // 시황글을 보여줄 공개 텔레그램 채널 (워커의 /telegram 이 최근 글을 읽어 옴)
-  TELEGRAM_URL: "https://market-monitor-quotes.dongkyu5326.workers.dev/telegram",
-  TELEGRAM_CHANNEL: "dk_kwon",
+  // 시황을 받아보는 텔레그램 채널 (구독 링크로만 씀)
+  TELEGRAM_LINK: "https://t.me/dk_kwon",
 };

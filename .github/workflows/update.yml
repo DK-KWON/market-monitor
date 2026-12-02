@@ -19,6 +19,8 @@ on:
   push:
     branches: [main]
     paths: ["site/**"]          # 화면 코드만 바꿨을 때는 수집 없이 재배포
+  repository_dispatch:
+    types: [brief]              # 시황 봇(market-brief-bot)이 새 시황을 올리면 수집 없이 재배포
 
 permissions:
   contents: write
@@ -26,7 +28,8 @@ permissions:
   id-token: write
 
 concurrency:
-  group: update
+  # 시황 재배포는 긴 수집 실행을 기다리지 않도록 따로 줄 세움
+  group: update-${{ github.event_name == 'repository_dispatch' && 'brief' || 'main' }}
   cancel-in-progress: false
 
 jobs:
@@ -53,7 +56,7 @@ jobs:
       - run: pip install -r collector/requirements.txt
 
       - name: 수집 · 계산
-        if: github.event_name != 'push'
+        if: github.event_name != 'push' && github.event_name != 'repository_dispatch'
         env:
           STORE_DIR: ${{ github.workspace }}/store
           KRX_ID: ${{ secrets.KRX_ID }}
@@ -75,10 +78,14 @@ jobs:
         run: |
           mkdir -p site/data
           if [ -d store/out ]; then cp -r store/out/. site/data/; fi
-          ls -la site/data
+          # 시황 봇이 올린 최근 시황 (briefs 브랜치)
+          git clone -q --depth 1 --branch briefs \
+            "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" briefs \
+            && cp briefs/briefs.json site/data/briefs.json || echo "시황 없음"
+          ls -la site/data | head -30
 
       - name: store 브랜치 저장 (이력 없이 덮어쓰기)
-        if: always() && github.event_name != 'push'
+        if: always() && github.event_name != 'push' && github.event_name != 'repository_dispatch'
         working-directory: store
         run: |
           git init -q -b store

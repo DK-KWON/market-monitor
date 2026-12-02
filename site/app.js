@@ -329,51 +329,47 @@ function strategyGuide(rg, strat) {
       h("a", { href: "#screen", onclick: go("전략 성적표"), class: "muted" }, " 전략 성적표 보기")));
 }
 
-/* ───────── 시황 노트 (텔레그램 공개 채널) ───────── */
-let TG = null;
-async function getTelegram() {
-  if (TG) return TG;
-  if (!CFG.TELEGRAM_URL) return null;
-  try { const r = await fetch(CFG.TELEGRAM_URL); TG = r.ok ? await r.json() : null; } catch { TG = null; }
-  return TG;
-}
-/** 글 본문: 줄바꿈 유지, 링크만 a 태그로 (HTML 은 넣지 않음) */
-function tgText(s) {
+/* ───────── 시황 (시황 봇이 쓴 아침·저녁 시황, data/briefs.json) ───────── */
+/** 시황 본문: 첫 줄은 제목, 빈 줄 다음 줄은 소제목, 링크는 a 태그 (HTML 은 넣지 않음) */
+function briefBody(text) {
+  const lines = text.split("\n");
   const out = [];
-  for (const part of s.split(/(https?:\/\/[^\s]+)/g)) {
-    if (/^https?:\/\//.test(part)) out.push(h("a", { href: part, target: "_blank", rel: "noopener" }, part.replace(/^https?:\/\//, "").slice(0, 40)));
-    else if (part) out.push(part);
-  }
+  lines.forEach((ln, i) => {
+    if (i === 0) return;
+    if (!ln.trim()) { out.push(h("div", { class: "bf-gap" })); return; }
+    const isHead = i > 0 && !lines[i - 1].trim() && !/^[•\d※(-]/.test(ln.trim()) && ln.length <= 30;
+    const parts = ln.split(/(https?:\/\/[^\s]+)/g).map((p) => (/^https?:\/\//.test(p) ? h("a", { href: p, target: "_blank", rel: "noopener" }, p.replace(/^https?:\/\//, "").slice(0, 40)) : p));
+    out.push(h(isHead ? "b" : "div", { class: isHead ? "bf-h" : ln.trim().startsWith("※") ? "bf-note" : "bf-ln" }, parts));
+  });
   return out;
 }
-function tgWhen(iso) {
-  const d = new Date(iso), now = new Date(), m = Math.round((now - d) / 60000);
-  if (m < 60) return `${Math.max(1, m)}분 전`;
-  if (m < 60 * 24) return `${Math.round(m / 60)}시간 전`;
-  return `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
-}
-async function telegramCard(v, n = 5) {
-  const ch = CFG.TELEGRAM_CHANNEL || "dk_kwon";
-  const k = card("시황 노트", "텔레그램", h("a", { href: `https://t.me/${ch}`, target: "_blank", rel: "noopener" }, `@${ch} 구독 ↗`));
-  k.el.classList.add("tg-card");
-  v.append(k.el);
-  const d = await getTelegram();
-  const posts = (d?.posts || []).slice(0, n);
-  if (!d || d.error) return k.el.remove();          // 워커가 아직 준비되지 않았으면 칸을 숨김
-  if (!posts.length) return k.body.append(h("div", { class: "empty" }, "아직 올라온 글이 없어요."));
-  k.body.append(h("div", { class: "tg-list" }, posts.map((p) => {
-    const nl = p.text.indexOf("\n");
-    const head = nl > 0 && nl <= 60 ? p.text.slice(0, nl) : "", rest = head ? p.text.slice(nl + 1) : p.text;
-    const long = rest.length > 220;
-    const body = h("div", { class: `tg-text${long ? " clamp" : ""}` }, tgText(rest));
-    return h("article", { class: "tg-post" },
-      h("div", { class: "tg-meta" }, h("span", {}, tgWhen(p.date)), p.views ? h("span", {}, `조회 ${p.views}`) : null,
-        h("a", { href: p.url, target: "_blank", rel: "noopener" }, "원문 ↗")),
-      p.photo ? h("img", { class: "tg-photo", src: p.photo, alt: "", loading: "lazy" }) : null,
-      head ? h("b", { class: "tg-head" }, head) : null,
+async function briefCard(v) {
+  const d = await get("briefs.json");
+  const list = d?.briefs || [];
+  if (!list.length) return;
+  const tg = CFG.TELEGRAM_LINK || "https://t.me/dk_kwon";
+  let idx = 0;
+  const box = h("div", { class: "card brief" });
+  const draw = () => {
+    const b = list[idx];
+    const title = b.text.split("\n")[0];
+    const body = h("div", { class: "bf-body clamp" }, briefBody(b.text));
+    const more = h("button", { class: "ghost", onclick: () => { body.classList.toggle("clamp"); more.textContent = body.classList.contains("clamp") ? "전체 보기" : "접기"; } }, "전체 보기");
+    box.replaceChildren(
+      h("div", { class: "bf-top" },
+        h("span", { class: `pill ${b.mode === "am" ? "" : "on"}` }, b.label),
+        h("b", { class: "bf-title" }, (/\[(.+?)\]/.exec(title) || [])[1] || title.replace(/^\S+\s/, "")),
+        h("span", { class: "grow" }),
+        h("a", { class: "bf-tg", href: tg, target: "_blank", rel: "noopener" }, "텔레그램으로 받아보기 ↗")),
       body,
-      long ? h("button", { class: "ghost tg-more", onclick: (e) => { body.classList.toggle("clamp"); e.currentTarget.textContent = body.classList.contains("clamp") ? "더 보기" : "접기"; } }, "더 보기") : null);
-  })));
+      h("div", { class: "bf-foot" }, more,
+        h("span", { class: "grow" }),
+        list.length > 1 ? h("label", { class: "bf-pick" }, "지난 시황 ",
+          h("select", { onchange: (e) => { idx = +e.target.value; draw(); } },
+            list.slice(0, 20).map((x, i) => h("option", { value: i, selected: i === idx ? true : null }, `${x.date.slice(5).replace("-", "/")} ${x.label}`)))) : null));
+  };
+  draw();
+  v.append(box);
 }
 
 /* ───────── 국내 ───────── */
@@ -384,6 +380,7 @@ async function renderKR(v, params) {
   if (!m) return v.append(h("div", { class: "empty" }, "데이터가 아직 없습니다."));
   v.append(pageHead("국내 시장", `KOSPI · KOSDAQ · 기준일 ${m.asof}`, seg(["개요", "섹터"], tab, (t) => { location.hash = `#kr?t=${t}`; })));
   if (tab === "섹터") return renderSector(v, sec);
+  await briefCard(v);
 
   indexPanel(v, m.index, { key: "kr", src: "KRX · 거래대금 억원", scale: 1e8, unit: "억" });
   if (rg && isNum(rg.score)) {
@@ -402,7 +399,6 @@ async function renderKR(v, params) {
   }
   g.append(moversCard({ 상승: m.movers.gainers, 하락: m.movers.losers, "RS 급상승": m.movers.rs_up }, "kr.mv", "시총 1,000억 이상"));
   v.append(secHead("오늘의 흐름"), g);
-  await telegramCard(v);
 }
 
 /** 특징 종목 카드 (탭) */
