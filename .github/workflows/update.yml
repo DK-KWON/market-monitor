@@ -92,11 +92,13 @@ jobs:
           git push -f -q "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" store
 
       - uses: actions/upload-pages-artifact@v3
+        if: always()            # 수집이 일부 실패해도 지금 가진 데이터로 사이트는 배포
         with:
           path: site
 
   deploy:
     needs: build
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     environment:
       name: github-pages

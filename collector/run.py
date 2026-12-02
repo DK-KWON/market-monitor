@@ -338,15 +338,29 @@ def main():
     if not a.force and not is_trading_day(today):
         log("휴장일 → 종료")
     else:
+        # 한 부분이 실패해도(예: KRX 로그인 서버 장애) 나머지는 계속하고 마지막에 실패로 알린다
+        failed = []
+
+        def step(name, fn, *args):
+            try:
+                fn(*args)
+            except BaseException as e:  # noqa: BLE001  (SystemExit 포함)
+                log(f"!! {name} 실패: {type(e).__name__}: {e}")
+                failed.append(name)
+
         if slot in ("pre", "close"):
-            refresh_macro()
-            run_us()
+            step("매크로", refresh_macro)
+            step("미국", run_us)
         if slot == "pre":
-            run_backfill()
+            step("과거 백필", run_backfill)
         if slot == "close":
-            run_daily(today)
+            step("국내 마감", run_daily, today)
         if slot in ("pre", "close"):
-            run_events()
+            step("공시·실적 일정", run_events)
+        if failed:
+            write_json("meta.json", {"generated": now_kst().strftime("%Y-%m-%d %H:%M"), "slot": slot, "failed": failed})
+            publish()
+            raise SystemExit(f"일부 실패: {', '.join(failed)}")
 
     write_json("meta.json", {"generated": now_kst().strftime("%Y-%m-%d %H:%M"), "slot": slot})
     publish()
