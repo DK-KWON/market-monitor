@@ -629,10 +629,13 @@ function profileCard(r, p) {
   }
   // 미국
   if (p?.desc) {
-    const txt = h("p", { class: "pf-desc clamp" }, p.desc);
+    const ko = p.desc_ko;
+    const txt = h("p", { class: "pf-desc clamp" }, ko || p.desc);
+    const orig = h("p", { class: "pf-desc pf-orig", hidden: true }, p.desc);
     const more = h("button", { class: "ghost", onclick: () => { txt.classList.toggle("clamp"); more.textContent = txt.classList.contains("clamp") ? "더 보기" : "접기"; } }, "더 보기");
-    k.body.append(txt, h("div", { class: "pf-links", style: { marginTop: "4px" } }, more,
-      link(`https://translate.google.com/?sl=en&tl=ko&op=translate&text=${encodeURIComponent(p.desc.slice(0, 1800))}`, "한국어로 번역")));
+    const src = ko ? h("button", { class: "ghost", onclick: () => { orig.hidden = !orig.hidden; src.textContent = orig.hidden ? "영문 원문" : "원문 닫기"; } }, "영문 원문") : null;
+    k.body.append(txt, h("div", { class: "pf-links", style: { marginTop: "4px", alignItems: "center" } }, more, src,
+      h("span", { class: "lbl" }, ko ? "자동 번역" : "번역은 다음 수집 때 채워져요")), orig);
   } else k.body.append(h("p", { class: "lbl" }, "사업 설명을 아직 받지 못했어요. 하루 120종목씩 채워져요."));
   k.body.append(h("div", { class: "pf-grid" },
     kv("업종", p?.ind || r.s), kv("직원 수", isNum(p?.emp) ? `${fmt(p.emp)}명` : null), kv("본사", p?.hq),

@@ -192,6 +192,52 @@ def _yahoo_filings(t: str) -> list[dict]:
     return out
 
 
+def translate_ko(text: str) -> str | None:
+    """영문 → 한국어 (구글 번역 공개 엔드포인트, 키 없음). 문장 단위로 4,000자씩 끊어 보낸다."""
+    parts, cur = [], ""
+    for sent in re.split(r"(?<=[.!?])\s+", text.strip()):
+        if len(cur) + len(sent) > 4000 and cur:
+            parts.append(cur)
+            cur = ""
+        cur = f"{cur} {sent}".strip()
+    if cur:
+        parts.append(cur)
+    out = []
+    for part in parts:
+        r = requests.post("https://translate.googleapis.com/translate_a/single",
+                          params={"client": "gtx", "sl": "en", "tl": "ko", "dt": "t"}, data={"q": part}, headers=UA, timeout=20)
+        r.raise_for_status()
+        out.append("".join(seg[0] for seg in r.json()[0] if seg and seg[0]))
+        time.sleep(0.3)
+    ko = " ".join(out).strip()
+    return ko or None
+
+
+def _translate_all(cache: dict, tickers: list[str], limit: int = 600) -> int:
+    """사업 설명이 있는데 번역이 없거나 원문이 바뀐 종목을 번역."""
+    import hashlib
+    n = 0
+    for t in tickers:
+        p = cache.get(t, {})
+        d = p.get("desc")
+        if not d:
+            continue
+        h = hashlib.md5(d.encode()).hexdigest()[:10]
+        if p.get("desc_ko") and p.get("desc_h") == h:
+            continue
+        if n >= limit:
+            break
+        try:
+            ko = translate_ko(d)
+        except Exception as e:  # noqa: BLE001
+            log(f"  번역 실패 ({t}): {e} → 오늘은 여기까지")
+            break
+        if ko:
+            p["desc_ko"], p["desc_h"] = ko, h
+            n += 1
+    return n
+
+
 def us_profiles(tickers: list[str]) -> dict[str, dict]:
     cache = read_json("_profile_us.json", {})
     today = now_kst().strftime("%Y%m%d")
@@ -244,7 +290,9 @@ def us_profiles(tickers: list[str]) -> dict[str, dict]:
                     log(f"  야후 호출 제한 → 공시 {n_sec}개에서 멈춤")
                     break
             time.sleep(0.4)
+    n_ko = _translate_all(cache, tickers)
     write_json("_profile_us.json", cache)
+    log(f"사업 설명 번역: 오늘 {n_ko}개, 번역 보유 {sum(1 for t in tickers if cache.get(t, {}).get('desc_ko'))}개")
     have = sum(1 for t in tickers if cache.get(t, {}).get("desc"))
     log(f"미국 기업 소개: 사업 설명 오늘 {ok}개 (보유 {have}/{len(tickers)}), SEC 공시 {n_sec}개 갱신")
     return cache
@@ -260,5 +308,5 @@ def kr_row(code: str, prof: dict, reports: dict) -> dict | None:
 
 def us_row(t: str, prof: dict) -> dict | None:
     p = prof.get(t, {})
-    out = {k: p[k] for k in ("desc", "emp", "web", "hq", "ind", "cik", "filings") if p.get(k)}
+    out = {k: p[k] for k in ("desc", "desc_ko", "emp", "web", "hq", "ind", "cik", "filings") if p.get(k)}
     return out or None
