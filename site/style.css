@@ -355,3 +355,6 @@ details.more summary { cursor: pointer; color: var(--text-2); font-size: 13px; }
 .rail-brief .bf.sm .h { margin-top: 8px; font-weight: 700; }
 .rail-brief .brief-top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 @media (max-width: 1100px) { .home-grid > .rail { order: -1; } }
+.crumb { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 13px; margin-bottom: 4px; color: var(--text-3); }
+.crumb a { color: var(--text-2); padding: 2px 0; }
+.crumb a:hover { color: var(--accent); }

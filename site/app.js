@@ -502,7 +502,7 @@ async function renderKR(v, params) {
   if (!m) return v.append(h("div", { class: "empty" }, "데이터가 아직 없습니다."));
   if (tab === "섹터") {
     v.append(pageHead("국내 업종", `WICS 대분류 · 기준일 ${m.asof}`, mktTabs("kr", tab)));
-    return renderSector(v, sec);
+    return renderSector(v, sec, params.get("s"));
   }
   if (tab === "종목") {
     const st = await get("stocks.json");
@@ -563,7 +563,7 @@ async function renderUS(v, params) {
   main.append(rankCard({ "많이 오른": byR("r1d"), "많이 내린": byR("r1d", false), "RS 상위": byR("rs") }, "us.mv", "S&P 500 + 나스닥 100"));
 }
 /* ───────── 섹터 (국내 탭) ───────── */
-function renderSector(v, sec) {
+function renderSector(v, sec, want = null) {
   if (!sec) return v.append(h("div", { class: "empty" }, "데이터가 아직 없습니다."));
   const periods = sec.periods || ["1일", "1주", "1개월", "3개월", "6개월", "1년"];
   const p = UI.get("sec.p", "1개월");
@@ -588,7 +588,8 @@ function renderSector(v, sec) {
     ...periods.map((x) => pctCol(x, x, caps[x] || 10)), { k: "up_ratio", t: "1일 상승비율", f: (r) => `${fmt(r.up_ratio)}%` }],
   { sortKey: p, onRow: (r) => pick(r.name) }));
   v.append(g, h("div", { class: "grid" }, t.el));
-  if (sec.rows[0]) pick([...sec.rows].sort((a, b) => (b[p] ?? -1e9) - (a[p] ?? -1e9))[0].name);
+  if (want && sec.rows.some((r) => r.name === want)) pick(want);
+  else if (sec.rows[0]) pick([...sec.rows].sort((a, b) => (b[p] ?? -1e9) - (a[p] ?? -1e9))[0].name);
 }
 
 /* ───────── 종목 ───────── */
@@ -629,7 +630,12 @@ async function renderStock(v, params) {
   const prev = isNum(r.r1d) ? r.p / (1 + r.r1d / 100) : null;
   v.append(h("section", { class: "stock-head" },
     h("div", {},
-      h("div", { style: { display: "flex", alignItems: "baseline", gap: "8px", flexWrap: "wrap" } }, h("h1", {}, r.n), h("span", { class: "code", style: { fontSize: "13px" } }, `${r.c} · ${us_ ? "미국" : r.m} · ${r.s}`)),
+      h("nav", { class: "crumb", "aria-label": "위치" },
+        h("a", { href: us_ ? "#us" : "#kr" }, us_ ? "미국 시장" : "국내 시장"), h("span", { "aria-hidden": "true" }, "›"),
+        h("a", { href: us_ ? `#us?t=종목&sec=${encodeURIComponent(r.s)}` : `#kr?t=섹터&s=${encodeURIComponent(r.s)}` }, `${r.s} 업종`),
+        us_ ? null : h("span", { "aria-hidden": "true" }, "›"),
+        us_ ? null : h("a", { href: `#kr?t=종목&sec=${encodeURIComponent(r.s)}` }, "같은 업종 종목")),
+      h("div", { style: { display: "flex", alignItems: "baseline", gap: "8px", flexWrap: "wrap" } }, h("h1", {}, r.n), h("span", { class: "code", style: { fontSize: "13px" } }, us_ ? r.c : `${r.c} · ${r.m}`)),
       h("div", { style: { display: "flex", alignItems: "baseline", gap: "10px", marginTop: "2px", flexWrap: "wrap" } },
         h("b", { class: "price num" }, us_ ? `$${fmt(r.p, 2)}` : `${fmt(r.p)}원`),
         h("span", { class: `chg num ${sgn(r.r1d)}` }, isNum(prev) ? `${r.r1d > 0 ? "+" : ""}${us_ ? "$" + fmt(r.p - prev, 2) : fmt(r.p - prev) + "원"} (${pct(r.r1d)})` : pct(r.r1d)))),
