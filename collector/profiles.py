@@ -208,12 +208,12 @@ def translate_ko(text: str) -> str | None:
                           params={"client": "gtx", "sl": "en", "tl": "ko", "dt": "t"}, data={"q": part}, headers=UA, timeout=20)
         r.raise_for_status()
         out.append("".join(seg[0] for seg in r.json()[0] if seg and seg[0]))
-        time.sleep(0.3)
+        time.sleep(1.2)     # 너무 빨리 보내면 구글이 429 로 막음 (실행당 150개, 하루 두 번이면 3일 안에 전부)
     ko = " ".join(out).strip()
     return ko or None
 
 
-def _translate_all(cache: dict, tickers: list[str], limit: int = 600) -> int:
+def _translate_all(cache: dict, tickers: list[str], limit: int = 150) -> int:
     """사업 설명이 있는데 번역이 없거나 원문이 바뀐 종목을 번역."""
     import hashlib
     n = 0
