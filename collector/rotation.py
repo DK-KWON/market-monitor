@@ -1,0 +1,82 @@
+"""업종 순환 지도 (RRG: Relative Rotation Graph, 단순화판).
+
+업종 지수(시총가중) ÷ 시장 지수 = 상대강도(RS).
+- RS-Ratio    : RS 가 최근 평균보다 얼마나 높은가 → 100 위면 시장보다 강함
+- RS-Momentum : RS-Ratio 가 최근에 오르는 중인가 → 100 위면 강해지는 중
+주간(5거래일) 간격, 꼬리 8주.
+
+4분면: 선도(강함·강해짐) → 약화(강함·약해짐) → 후퇴(약함·약해짐) → 개선(약함·강해짐) → 다시 선도 (시계 방향으로 도는 경향)
+"""
+from __future__ import annotations
+
+import numpy as np
+import pandas as pd
+
+WIN = 10     # RS 평균 기간 (주)
+MOM = 4      # 모멘텀 비교 간격 (주)
+TAIL = 6     # 그릴 꼬리 길이 (주)
+
+
+def _quad(x: float, y: float) -> str:
+    if x >= 100 and y >= 100:
+        return "선도"
+    if x >= 100:
+        return "약화"
+    if y >= 100:
+        return "개선"
+    return "후퇴"
+
+
+def _rrg(levels: pd.DataFrame, bench: pd.Series) -> dict:
+    wk = levels.iloc[::-1].iloc[::5].iloc[::-1]          # 마지막 날 기준 5거래일 간격
+    b = bench.reindex(wk.index)
+    rs = (wk.div(b, axis=0) * 100).ewm(span=3).mean()      # 주간 잡음 완화
+    ratio = (100 * rs / rs.rolling(WIN).mean()).ewm(span=2).mean()
+    mom = 100 * ratio / ratio.shift(MOM)
+    # 축 범위를 비슷하게: 모멘텀 편차를 비율 편차 크기로 맞춤
+    dx = (ratio - 100).abs().stack().median() or 1
+    dy = (mom - 100).abs().stack().median() or 1
+    mom = 100 + (mom - 100) * (dx / dy)
+    out = []
+    for name in wk.columns:
+        x, y = ratio[name].dropna(), mom[name].dropna()
+        idx = x.index.intersection(y.index)[-TAIL:]
+        if len(idx) < 2:
+            continue
+        tail = [[round(float(x[d]), 2), round(float(y[d]), 2), d.strftime("%Y-%m-%d")] for d in idx]
+        lx, ly = tail[-1][0], tail[-1][1]
+        px, py = tail[-2][0], tail[-2][1]
+        out.append({"name": name, "tail": tail, "quad": _quad(lx, ly),
+                    "heading": round(float(np.degrees(np.arctan2(ly - py, lx - px))), 0),
+                    "r4w": round(float((levels[name].iloc[-1] / levels[name].iloc[-21] - 1) * 100), 2) if len(levels) > 21 else None})
+    return {"asof": wk.index[-1].strftime("%Y-%m-%d"), "rows": out}
+
+
+def kr(close: pd.DataFrame, mcap: pd.DataFrame, sector_map: dict[str, str], days: int = 260) -> dict:
+    """close: 수정주가(보통주), mcap: 시가총액. 업종별 시총가중 일간 수익률로 지수를 만든다."""
+    close = close.iloc[-(days + 1):]
+    mcap = mcap.reindex(index=close.index, columns=close.columns)
+    ret = close.pct_change(fill_method=None).clip(-0.3, 0.3)
+    w = mcap.shift(1)
+    sec = pd.Series(sector_map).reindex(close.columns)
+    lv = {}
+    for name in sorted(set(sec.dropna())):
+        cols = sec.index[sec == name]
+        if len(cols) < 5:
+            continue
+        r = (ret[cols] * w[cols]).sum(axis=1) / w[cols].where(ret[cols].notna()).sum(axis=1)
+        lv[name] = (1 + r.fillna(0)).cumprod()
+    levels = pd.DataFrame(lv).iloc[1:]
+    rm = (ret * w).sum(axis=1) / w.where(ret.notna()).sum(axis=1)
+    bench = (1 + rm.fillna(0)).cumprod().iloc[1:]
+    return _rrg(levels, bench)
+
+
+def us(close: pd.DataFrame, etfs: dict[str, str], bench: str = "SPY") -> dict:
+    """미국 섹터 ETF 종가 패널(티커 열)."""
+    have = [t for t in etfs if t in close.columns]
+    if bench not in close.columns or not have:
+        return {}
+    c = close[have + [bench]].dropna(how="all").ffill().iloc[-261:]
+    levels = c[have].rename(columns=etfs)
+    return _rrg(levels, c[bench])

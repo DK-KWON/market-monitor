@@ -16,9 +16,13 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import backtest  # noqa: E402
 import build  # noqa: E402
 import flows  # noqa: E402
+import events  # noqa: E402
 import fundamentals  # noqa: E402
+import rotation  # noqa: E402
+import shorts  # noqa: E402
 import signals  # noqa: E402
 import sources  # noqa: E402
 from common import OUT, ROOT, STORE, env, log, now_kst, read_json, write_json  # noqa: E402
@@ -111,6 +115,12 @@ def run_daily(today: str):
         flows.save(fl)
     except Exception as e:  # noqa: BLE001
         log(f"수급 수집 실패: {e}")
+    sh = {}
+    try:
+        sh = shorts.update(shorts.load(), panel["close"].index)
+        shorts.save(sh)
+    except Exception as e:  # noqa: BLE001
+        log(f"공매도 수집 실패: {e}")
 
     sectors = read_json("_wics.json", {})
     if len(sectors.get("map") or {}) < 100 or sectors.get("asof", "")[:6] != today[:6] or now_kst().weekday() == 0:
@@ -154,6 +164,10 @@ def run_daily(today: str):
     asof = panel["close"].index.max().strftime("%Y-%m-%d")
     for obj in (market, sector):
         obj["asof"] = asof
+    try:
+        sector["rotation"] = rotation.kr(clean["close"], clean["mcap"], sectors.get("map", {}))
+    except Exception as e:  # noqa: BLE001
+        log(f"업종 순환 실패: {e}")
     write_json("stocks.json", {"asof": asof, "rows": stocks})
     write_json("sector.json", sector)
     write_json("market.json", market)
@@ -174,6 +188,15 @@ def run_daily(today: str):
                 log(f"수급: {flow_out['days']}거래일, 기준일 {flow_out['asof']}")
     except Exception as e:  # noqa: BLE001
         log(f"수급 집계 실패: {e}")
+    short_per = {}
+    try:
+        if sh:
+            short_out, short_per = shorts.build(sh, stocks, MIN_VAL20)
+            if short_out:
+                write_json("shorts.json", short_out)
+                log(f"공매도: 기준일 {short_out['asof']} (잔고 {short_out['asof_bal']})")
+    except Exception as e:  # noqa: BLE001
+        log(f"공매도 집계 실패: {e}")
     write_strategies("strategy.json", clean["close"], clean["value"], stocks, fin, MIN_VAL20 * 1e8, MIN_VAL20)
     charts = signals.build_charts(panel, adj, [r["c"] for r in stocks])
     sc = company_scores(stocks, fin)
@@ -182,7 +205,16 @@ def run_daily(today: str):
             row["fin"] = {**fin.get(code, {}), "val": val.get(code, {}), **sc.get(code, {})}
         if code in flow_per:
             row["flow"] = flow_per[code]
+        if code in short_per:
+            row["short"] = short_per[code]
     write_charts(charts, "KR")
+    try:
+        bt = backtest.build(clean["close"], clean["value"], MIN_VAL20, 1e8, names)
+        if bt:
+            write_json("bt_kr.json", bt)
+            log(f"백테스트 스냅샷: {len(bt['months'])}개월")
+    except Exception as e:  # noqa: BLE001
+        log(f"백테스트 스냅샷 실패: {e}")
     arch = signals.build_charts(panel, adj, [r["c"] for r in stocks], part="arch")
     write_charts(arch, "KR", "charts_arch", arch_targets("KR", adj.index[0].strftime("%Y-%m-%d"), list(arch), events))
     log(f"시장 국면 {regime.get('score')} / {regime.get('exposure', {}).get('label')}, VCP 후보 {len(vcp['rows'])}종목")
@@ -260,6 +292,23 @@ def run_us():
         log(f"미국 시장 실패: {e}\n{traceback.format_exc()[-800:]}")
 
 
+def run_events():
+    """공시(국내)·실적 일정(미국) → events.json. 실패해도 나머지는 계속."""
+    kr = {r["c"] for r in (read_json("stocks.json", {}) or {}).get("rows", [])}
+    us_ = {r["c"] for r in (read_json("us_stocks.json", {}) or {}).get("rows", [])}
+    out = {"asof": now_kst().strftime("%Y-%m-%d %H:%M"), "kr": [], "us": []}
+    try:
+        out["kr"] = events.kr_disclosures(kr)
+    except Exception as e:  # noqa: BLE001
+        log(f"공시 실패: {e}")
+    try:
+        out["us"] = events.us_earnings(us_)
+    except Exception as e:  # noqa: BLE001
+        log(f"미국 실적 일정 실패: {e}")
+    if out["kr"] or out["us"]:
+        write_json("events.json", out)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--slot", choices=["auto", "pre", "close"], default="auto")
@@ -286,6 +335,8 @@ def main():
             run_backfill()
         if slot == "close":
             run_daily(today)
+        if slot in ("pre", "close"):
+            run_events()
 
     write_json("meta.json", {"generated": now_kst().strftime("%Y-%m-%d %H:%M"), "slot": slot})
     publish()

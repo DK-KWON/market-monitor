@@ -269,13 +269,26 @@ def build(signals, build_mod, strat=None, scorer=None) -> dict:
     regime = signals.build_regime(c, {"S&P 500": idx.get("S&P 500", {}), "나스닥": idx.get("나스닥", {})}, main="S&P 500")
     vcp = signals.build_vcp(c, value, stocks, high=px["high"].reindex(columns=tick), low=px["low"].reindex(columns=tick))
     asof = c.index[-1].strftime("%Y-%m-%d")
-    write_json("us_market.json", {"asof": asof, "index": idx, "sectors": sectors, "periods": list(build_mod.PERIODS)})
+    try:
+        import rotation
+        rot = rotation.us(close, SECTOR_ETF)
+    except Exception as e:  # noqa: BLE001
+        log(f"미국 업종 순환 실패: {e}")
+        rot = {}
+    write_json("us_market.json", {"asof": asof, "index": idx, "sectors": sectors, "periods": list(build_mod.PERIODS), "rotation": rot})
     write_json("us_stocks.json", {"asof": asof, "rows": stocks})
     if regime:
         write_json("us_regime.json", regime)
     write_json("us_vcp.json", vcp)
     if strat:
         strat("us_strategy.json", c, value, stocks, fin, 0, 0)
+    try:
+        import backtest
+        bt = backtest.build(c, value, 0, 1e6, {r["c"]: r["n"] for r in stocks})
+        if bt:
+            write_json("bt_us.json", bt)
+    except Exception as e:  # noqa: BLE001
+        log(f"미국 백테스트 스냅샷 실패: {e}")
 
     panel = {"close": c, "open": px["open"].reindex(columns=tick), "high": px["high"].reindex(columns=tick),
              "low": px["low"].reindex(columns=tick), "value": value, "mcap": mcap}

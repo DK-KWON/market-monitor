@@ -373,3 +373,37 @@ td select.note-in { width: auto !important; min-width: 0; max-width: 140px; }
 td input.note-in.num { width: 104px !important; min-width: 0; }
 .checklist li > .pill { flex: none; margin-right: 2px; }
 .checklist li:has(> .pill) { display: flex; gap: 10px; align-items: flex-start; }
+/* 업종 순환: 사분면 색 (기본 팔레트 범주 1·3·4·5, 검증 통과) */
+:root, :root[data-theme="light"] { --q1: #00b894; --q2: #f2a600; --q3: #ee7fac; --q4: #257de0; }
+:root[data-theme="dark"] { --q1: #00a888; --q2: #d28e05; --q3: #e24d8b; --q4: #338ced; }
+.rrg-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 12.5px; color: var(--text-3); margin-bottom: 6px; }
+.rrg-legend i, .rrg-q i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: -1px; }
+.rrg-legend b { color: var(--text); }
+.rrg-arrow { display: inline-block; font-weight: 700; color: var(--text-2); }
+@media (max-width: 640px) { .chart.rrg { height: 380px !important; } }
+.risk-secs { display: grid; gap: 6px; margin-top: 12px; font-size: 13px; }
+.risk-secs > div { display: grid; grid-template-columns: 110px 1fr 44px; align-items: center; gap: 10px; }
+.risk-secs i { display: block; height: 8px; border-radius: 4px; background: var(--series); min-width: 2px; }
+.risk-secs b { text-align: right; font-weight: 600; }
+/* 공시 · 실적 일정 */
+.ev-title { color: var(--text); }
+.ev-title:hover { color: var(--accent); }
+.ev-list { list-style: none; margin: 8px 0 0; padding: 0; }
+.ev-list li { display: flex; align-items: center; gap: 10px; padding: 9px 0; border-top: 1px solid var(--line); font-size: 14px; }
+.ev-list li a { color: var(--text); min-width: 0; }
+.ev-next { display: flex; align-items: center; gap: 10px 14px; flex-wrap: wrap; }
+.earn-days { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px; }
+.earn-day h3 { font-size: 15px; margin: 0 0 6px; }
+.earn-row { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 0 8px; padding: 7px 0; border-top: 1px solid var(--line); color: var(--text); font-size: 13.5px; }
+.earn-row .lbl { grid-column: 2; font-size: 12px; }
+.earn-row .nm { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text-2); }
+.earn-row.mine b { color: var(--accent); }
+.earn-row:hover { text-decoration: none; background: var(--chip); }
+a.chk-row { color: var(--text); }
+a.chk-row:hover { text-decoration: none; }
+/* 백테스트 */
+.bt-presets { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 12px 0; }
+.bt-presets .btn { min-height: 32px; font-size: 13px; }
+.bt-grid { grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); }
+.bt-check { flex-direction: row !important; align-items: center; gap: 8px; align-self: end; min-height: 40px; }
+.bt-check input { width: 18px; height: 18px; }
