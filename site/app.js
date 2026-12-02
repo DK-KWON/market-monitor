@@ -443,11 +443,31 @@ function rankCard(map, key, sub) {
   draw(tab);
   return card_;
 }
-/** 오른쪽 레일: 관심 · 보유 */
+/** 오른쪽 레일 맨 위: 최신 시황 (핵심 이슈 + 마감/간밤 요약) */
+async function briefRail() {
+  const d = await get("briefs.json");
+  const list = d?.briefs || [];
+  if (!list.length) return null;
+  const b = list[0];
+  const lines = briefLines(b.text);
+  let pick = [...briefSection(lines, ["흐름", "핵심"]), ...briefSection(lines, ["마감", "간밤"])];
+  if (!pick.length) pick = lines.filter((x) => x.type !== "note");
+  return h("section", { class: "card rail-brief" },
+    h("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: "8px" } }, h("h2", {}, "시황"),
+      h("a", { href: tgLink(), target: "_blank", rel: "noopener", class: "lbl" }, "텔레그램 ↗")),
+    h("div", { class: "brief-top", style: { margin: "10px 0 4px" } }, h("span", { class: "pill" }, b.label), h("b", { class: "num" }, briefDay(b)),
+      h("span", { class: "lbl" }, (b.sent_at || "").slice(11, 16))),
+    briefView(pick.slice(0, 10), "sm"),
+    h("div", { style: { display: "flex", gap: "12px", marginTop: "10px", fontSize: "13px", fontWeight: 600 } },
+      h("a", { href: `#brief?id=${b.id}` }, "전체 보기 →"), list.length > 1 ? h("a", { href: "#brief", style: { color: "var(--text-2)" } }, "지난 시황") : null));
+}
+/** 오른쪽 레일: 시황 · 관심 · 보유 */
 async function rail() {
   const { by } = await allStocks();
   const tab = UI.get("rail.t", "관심");
-  const el = h("aside", { class: "rail", "aria-label": "관심 종목" });
+  const el = h("aside", { class: "rail", "aria-label": "시황 · 관심 종목" });
+  const bc = await briefRail();
+  if (bc) el.append(bc);
   const jr = LS.get("dk.journal", []).filter((t) => t.status === "open");
   const list = tab === "보유" ? jr.map((t) => t.c) : watchList();
   const rows = list.map((c) => by[c]).filter(Boolean);
@@ -481,7 +501,8 @@ async function renderKR(v, params) {
     return renderSector(v, sec);
   }
   const main = h("div", { class: "stack" });
-  await heroCard(main, rg, strat, m.breadth, true);
+  v.append(h("div", { class: "home-grid" }, main, await rail()));
+  await heroCard(main, rg, strat, m.breadth, false);
   tiles(main, [{ name: "코스피", s: m.index.KOSPI, live: "KOSPI" }, { name: "코스닥", s: m.index.KOSDAQ, live: "KOSDAQ" },
     { name: "S&P 500", s: um?.index?.["S&P 500"], href: "#us" }, { name: "나스닥", s: um?.index?.["나스닥"], href: "#us" }]);
   indexPanel(main, m.index, { key: "kr", src: `KRX · 기준일 ${m.asof} · 거래대금 억원`, scale: 1e8, unit: "억" });
@@ -491,7 +512,6 @@ async function renderKR(v, params) {
     () => { location.hash = "#kr?t=섹터"; }));
   g.classList.add("g2x"); main.append(g);
   main.append(rankCard({ "많이 오른": m.movers.gainers, "많이 내린": m.movers.losers, "RS 급상승": m.movers.rs_up }, "kr.mv", "시총 1,000억 이상"));
-  v.append(h("div", { class: "home-grid" }, main, await rail()));
 }
 
 async function renderUS(v, params) {
@@ -512,6 +532,7 @@ async function renderUS(v, params) {
     return v.append(h("div", { class: "grid g2" }, k.el, t.el));
   }
   const main = h("div", { class: "stack" });
+  v.append(h("div", { class: "home-grid" }, main, await rail()));
   main.append(h("div", { class: "page-head", style: { margin: 0 } }, h("div", {}, h("h1", {}, "미국 시장"), h("p", { class: "page-sub" }, `S&P 500 + 나스닥 100 · 기준일 ${m.asof}`)),
     h("a", { class: "btn", href: "#us?t=섹터" }, "섹터 ETF 자세히 →")));
   await heroCard(main, rg, strat, null, false);
@@ -527,7 +548,6 @@ async function renderUS(v, params) {
   main.append(g);
   const byR = (f, desc = true) => [...rows].filter((r) => isNum(r[f])).sort((a, b) => (desc ? b[f] - a[f] : a[f] - b[f]));
   main.append(rankCard({ "많이 오른": byR("r1d"), "많이 내린": byR("r1d", false), "RS 상위": byR("rs") }, "us.mv", "S&P 500 + 나스닥 100"));
-  v.append(h("div", { class: "home-grid" }, main, await rail()));
 }
 /* ───────── 섹터 (국내 탭) ───────── */
 function renderSector(v, sec) {

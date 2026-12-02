@@ -349,3 +349,9 @@ details.more summary { cursor: pointer; color: var(--text-2); font-size: 13px; }
   .seg::-webkit-scrollbar { display: none; }
   .seg > * { flex: none; }
 }
+/* 시황은 오른쪽 레일 */
+.rail { position: static; }
+.rail-brief .bf.sm { font-size: 13px; line-height: 1.65; }
+.rail-brief .bf.sm .h { margin-top: 8px; font-weight: 700; }
+.rail-brief .brief-top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+@media (max-width: 1100px) { .home-grid > .rail { order: -1; } }
