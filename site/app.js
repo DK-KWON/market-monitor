@@ -603,6 +603,51 @@ function renderSector(v, sec, want = null) {
   else if (sec.rows[0]) pick([...sec.rows].sort((a, b) => (b[p] ?? -1e9) - (a[p] ?? -1e9))[0].name);
 }
 
+/* ───────── 회사 소개 · 공시 자료 ───────── */
+const SEC_FORM_KO = { "10-K": "연간 보고서", "10-K/A": "연간 보고서 정정", "10-Q": "분기 보고서", "10-Q/A": "분기 보고서 정정", "8-K": "주요 사건 보고",
+  "20-F": "연간 보고서(외국 기업)", "6-K": "수시 보고(외국 기업)", "DEF 14A": "주총 안건·임원 보수", "S-1": "상장·증권 발행 신고" };
+function profileCard(r, p) {
+  const us_ = isUS(r);
+  const k = card("회사 소개", us_ ? "Yahoo Finance · SEC EDGAR" : "기업개요 · OpenDART");
+  const kv = (l, v) => (v ? h("div", { class: "pf-kv" }, h("span", { class: "lbl" }, l), h("span", {}, v)) : null);
+  const link = (href, text) => h("a", { href, target: "_blank", rel: "noopener" }, text, " ↗");
+  if (!us_) {
+    if (p?.sum?.length) k.body.append(h("ul", { class: "pf-sum" }, p.sum.map((x) => h("li", {}, x))));
+    else k.body.append(h("p", { class: "lbl" }, "기업개요를 아직 받지 못했어요. 하루 400종목씩 채워져요."));
+    k.body.append(h("div", { class: "pf-grid" },
+      kv("업종", r.s), kv("시장", r.m), kv("설립", p?.est), kv("대표", p?.ceo), kv("본사", p?.addr),
+      p?.web ? h("div", { class: "pf-kv" }, h("span", { class: "lbl" }, "홈페이지"), link(p.web, p.web.replace(/^https?:\/\//, "").replace(/\/$/, ""))) : null));
+    const docs = h("div", { class: "pf-docs" }, h("b", {}, "자료"),
+      ...(p?.reports || []).map((x) => h("div", { class: "pf-doc" }, h("span", { class: "num lbl" }, x.d), link(DART_URL(x.no), x.t))),
+      h("div", { class: "pf-links" },
+        p?.corp ? link(`https://dart.fss.or.kr/navi/searchNavi.do?naviCrpCik=${p.corp}`, "DART 전체 공시") : null,
+        link(`https://finance.naver.com/item/coinfo.naver?code=${r.c}`, "네이버 기업정보"),
+        link(`https://comp.fnguide.com/SVO2/ASP/SVD_Main.asp?pGB=1&gicode=A${r.c}`, "FnGuide"),
+        link(`https://finance.naver.com/research/company_list.naver?searchType=itemCode&itemCode=${r.c}`, "증권사 리포트")));
+    k.body.append(docs);
+    return k.el;
+  }
+  // 미국
+  if (p?.desc) {
+    const txt = h("p", { class: "pf-desc clamp" }, p.desc);
+    const more = h("button", { class: "ghost", onclick: () => { txt.classList.toggle("clamp"); more.textContent = txt.classList.contains("clamp") ? "더 보기" : "접기"; } }, "더 보기");
+    k.body.append(txt, h("div", { class: "pf-links", style: { marginTop: "4px" } }, more,
+      link(`https://translate.google.com/?sl=en&tl=ko&op=translate&text=${encodeURIComponent(p.desc.slice(0, 1800))}`, "한국어로 번역")));
+  } else k.body.append(h("p", { class: "lbl" }, "사업 설명을 아직 받지 못했어요. 하루 120종목씩 채워져요."));
+  k.body.append(h("div", { class: "pf-grid" },
+    kv("업종", p?.ind || r.s), kv("직원 수", isNum(p?.emp) ? `${fmt(p.emp)}명` : null), kv("본사", p?.hq),
+    p?.web ? h("div", { class: "pf-kv" }, h("span", { class: "lbl" }, "웹사이트"), link(p.web, p.web.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, ""))) : null));
+  const edgar = `https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=${p?.cik || r.c}&type=&dateb=&owner=include&count=40`;
+  const fl = p?.filings || [];
+  k.body.append(h("div", { class: "pf-docs" }, h("b", {}, "SEC 공시"),
+    fl.length ? h("div", { class: "pf-filings" }, fl.map((x) => h("a", { class: "pf-filing", href: x.u, target: "_blank", rel: "noopener" },
+      h("span", { class: "pill" }, x.f), h("span", {}, SEC_FORM_KO[x.f] || x.x || ""), h("span", { class: "num lbl" }, x.d))))
+      : h("p", { class: "lbl" }, "공시 목록을 아직 받지 못했어요."),
+    h("div", { class: "pf-links" }, link(edgar, "EDGAR 전체 공시"), link(`https://finance.yahoo.com/quote/${r.c}/profile`, "Yahoo 회사 정보")),
+    h("p", { class: "hint" }, "10-K 읽는 순서: Item 1 사업 → Item 1A 위험 요인 → Item 7 경영진 분석(MD&A) → Item 8 재무제표. 8-K는 실적 발표·인수·임원 변경 같은 큰 일이 생길 때 나와요.")));
+  return k.el;
+}
+
 /* ───────── 공시 · 실적 일정 ───────── */
 const DART_URL = (no) => `https://dart.fss.or.kr/dsaf001/main.do?rcpNo=${no}`;
 const EV_GROUPS = { 전체: null, 실적: ["실적"], 자사주: ["자사주 매입", "자사주 소각", "자사주 처분"], "증자·CB": ["유상증자", "무상증자", "전환사채"],
@@ -1015,6 +1060,7 @@ function joinBars(arch, recent) {
   out.fin = recent.fin;
   out.flow = recent.flow;
   out.short = recent.short;
+  out.profile = recent.profile;
   return out;
 }
 async function loadBars(code) {
@@ -1058,7 +1104,11 @@ async function renderStock(v, params) {
   const data = await loadBars(r.c);
   if (!data) return v.append(h("div", { class: "card empty" }, "차트 데이터가 없습니다."));
   if (tab === "차트") return stockChartTab(v, r, data);
-  if (tab === "기업 정보") { const ec = await stockEventsCard(r); if (ec) { ec.style.marginBottom = "16px"; v.append(ec); } return companyTab(v, r, data.fin); }
+  if (tab === "기업 정보") {
+    const pc = profileCard(r, data.profile); pc.style.marginBottom = "16px"; v.append(pc);
+    const ec = await stockEventsCard(r); if (ec) { ec.style.marginBottom = "16px"; v.append(ec); }
+    return companyTab(v, r, data.fin);
+  }
   if (tab === "그때 샀다면") return thenTab(v, r, data);
   if (tab === "매수 계산") return positionSizer(v, r, data);
   return memoTab(v, r);

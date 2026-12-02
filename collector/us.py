@@ -297,6 +297,15 @@ def build(signals, build_mod, strat=None, scorer=None) -> dict:
     for row in list(charts.values()) + list(arch.values()):
         if row.get("a"):
             row["a"] = [round(x * 100, 1) if x is not None else None for x in row["a"]]   # 억달러 → 백만달러
+    try:
+        import profiles
+        prof = profiles.us_profiles(tick)
+        for t, row in charts.items():
+            pr = profiles.us_row(t, prof)
+            if pr:
+                row["profile"] = pr
+    except Exception as e:  # noqa: BLE001
+        log(f"미국 기업 소개 실패: {e}")
     sc = scorer(stocks, fin) if scorer else {}
     for t, row in charts.items():
         if t in fin:

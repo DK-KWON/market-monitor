@@ -51,7 +51,7 @@ def _cat(title: str):
 
 def _dart_day(key: str, day: str) -> list[dict]:
     out = []
-    for ty in ("B", "I"):
+    for ty in ("A", "B", "I"):     # A 정기공시(사업·분기보고서), B 주요사항, I 거래소공시
         page = 1
         while True:
             r = requests.get(f"{DART}/list.json", params={"crtfc_key": key, "bgn_de": day, "end_de": day, "pblntf_ty": ty,
@@ -73,12 +73,13 @@ def kr_disclosures(codes: set[str]) -> list[dict]:
         return []
     cache = read_json("_dart_list.json", {})
     items: dict = cache.get("items", {})
-    done: dict = cache.get("days", {})
+    done: dict = cache.get("days2", {})      # days2: 정기공시(A)까지 받는 방식으로 바뀐 뒤 다시 한 바퀴
     today = now_kst()
     days = [(today - timedelta(days=i)).strftime("%Y%m%d") for i in range(KEEP_DAYS)]
     # 오늘·어제·그제는 늘 다시, 나머지는 안 받은 날만 (처음 실행이면 최대 45일)
     todo = [d for d in days if d >= days[2] or d not in done]
     n = 0
+    periodic = []
     for d in todo:
         if datetime.strptime(d, "%Y%m%d").weekday() >= 5:
             done[d] = 1
@@ -88,6 +89,7 @@ def kr_disclosures(codes: set[str]) -> list[dict]:
         except Exception as e:  # noqa: BLE001
             log(f"  DART 공시 {d} 실패: {e}")
             continue
+        periodic += [x for x in rows if "보고서" in (x.get("report_nm") or "")]
         for x in rows:
             sc = (x.get("stock_code") or "").strip()
             if not sc:
@@ -102,7 +104,12 @@ def kr_disclosures(codes: set[str]) -> list[dict]:
     cut = days[-1]
     items = {k: v for k, v in items.items() if v["d"] >= cut}
     done = {k: v for k, v in done.items() if k >= cut}
-    write_json("_dart_list.json", {"items": items, "days": done})
+    write_json("_dart_list.json", {"items": items, "days2": done})
+    try:
+        import profiles
+        profiles.periodic_reports(sorted(periodic, key=lambda x: x["rcept_dt"]))
+    except Exception as e:  # noqa: BLE001
+        log(f"정기보고서 저장 실패: {e}")
     log(f"DART 공시: {len(todo)}일 확인, 새/갱신 {n}건, 보관 {len(items)}건")
     out = []
     for no, v in items.items():

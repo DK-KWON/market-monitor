@@ -407,3 +407,19 @@ a.chk-row:hover { text-decoration: none; }
 .bt-grid { grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); }
 .bt-check { flex-direction: row !important; align-items: center; gap: 8px; align-self: end; min-height: 40px; }
 .bt-check input { width: 18px; height: 18px; }
+/* 회사 소개 */
+.pf-sum { margin: 4px 0 12px; padding-left: 18px; line-height: 1.75; font-size: 14.5px; }
+.pf-desc { margin: 4px 0 0; font-size: 14px; line-height: 1.75; color: var(--text); }
+.pf-desc.clamp { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+.pf-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px 20px; margin: 12px 0; padding-top: 12px; border-top: 1px solid var(--line); font-size: 13.5px; }
+.pf-kv { display: flex; gap: 10px; min-width: 0; }
+.pf-kv > .lbl { flex: none; width: 56px; }
+.pf-kv > :last-child { min-width: 0; overflow-wrap: anywhere; }
+.pf-docs { border-top: 1px solid var(--line); padding-top: 12px; font-size: 13.5px; }
+.pf-doc { display: flex; gap: 10px; padding: 5px 0; }
+.pf-links { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 8px; font-size: 13px; }
+.pf-filings { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 6px; margin-top: 8px; }
+.pf-filing { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 10px; background: var(--chip); color: var(--text); }
+.pf-filing:hover { text-decoration: none; box-shadow: inset 0 0 0 1px var(--line); }
+.pf-filing .num { margin-left: auto; }
+.pf-filing .num, .pf-doc .num { white-space: nowrap; flex: none; }

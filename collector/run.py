@@ -21,6 +21,7 @@ import build  # noqa: E402
 import flows  # noqa: E402
 import events  # noqa: E402
 import fundamentals  # noqa: E402
+import profiles  # noqa: E402
 import rotation  # noqa: E402
 import shorts  # noqa: E402
 import signals  # noqa: E402
@@ -207,6 +208,15 @@ def run_daily(today: str):
             row["flow"] = flow_per[code]
         if code in short_per:
             row["short"] = short_per[code]
+    try:
+        prof = profiles.kr_profiles([r["c"] for r in stocks])
+        reps = read_json("_profile_kr_reports.json", {})
+        for code, row in charts.items():
+            pr = profiles.kr_row(code, prof, reps)
+            if pr:
+                row["profile"] = pr
+    except Exception as e:  # noqa: BLE001
+        log(f"국내 기업 소개 실패: {e}")
     write_charts(charts, "KR")
     try:
         bt = backtest.build(clean["close"], clean["value"], MIN_VAL20, 1e8, names)
