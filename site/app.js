@@ -199,6 +199,10 @@ const LS = {
 function pageHead(title, sub, right = null) {
   return h("div", { class: "page-head" }, h("div", {}, h("h1", {}, title), sub && h("p", { class: "page-sub" }, sub)), right);
 }
+// DOM 의 append/replaceChildren 은 null 을 "null" 글자로 찍는다 → 빈 값은 건너뛰게
+for (const P of [Element.prototype, DocumentFragment.prototype]) for (const k of ["append", "replaceChildren", "prepend"]) {
+  const f = P[k]; P[k] = function (...a) { return f.apply(this, a.flat().filter((x) => x != null && x !== false && x !== "")); };
+}
 const fact = (label, value, sub = "", cls = "") => h("div", { class: "fact" }, h("div", { class: "fl" }, label), h("div", { class: `fv ${cls}` }, value), sub && h("div", { class: "fs" }, sub));
 const box = (label, value, sub = "", cls = "") => h("div", { class: "box" }, h("span", { class: "lbl" }, label), h("b", { class: cls }, value), sub ? h("span", { class: "lbl" }, ` ${sub}`) : null);
 const svgEl = (tag, attrs = {}) => { const e = document.createElementNS("http://www.w3.org/2000/svg", tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); return e; };
@@ -621,7 +625,10 @@ async function renderStock(v, params) {
   const { rows, by } = await allStocks();
   if (!rows.length) return v.append(h("div", { class: "empty" }, "데이터가 아직 없습니다."));
   const code = params.get("c") || UI.get("stk.c", "005930");
-  const r = by[code] || by["005930"] || rows[0];
+  const r = by[code] || (params.get("c") ? null : by["005930"] || rows[0]);
+  if (!r) return v.append(h("div", { class: "card", style: { padding: "28px", textAlign: "center" } },
+    h("b", { style: { fontSize: "17px" } }, `'${code}' 종목을 찾지 못했어요`),
+    h("p", { class: "muted", style: { margin: "8px 0 0" } }, "우선주·ETF·스팩·거래량이 아주 적은 종목은 수집 대상이 아니에요. 위 검색창에서 종목명으로 찾아보세요.")));
   UI.set("stk.c", r.c);
   const tab = STOCK_TABS.includes(params.get("t")) ? params.get("t") : "차트";
   const us_ = isUS(r);

@@ -358,3 +358,8 @@ details.more summary { cursor: pointer; color: var(--text-2); font-size: 13px; }
 .crumb { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 13px; margin-bottom: 4px; color: var(--text-3); }
 .crumb a { color: var(--text-2); padding: 2px 0; }
 .crumb a:hover { color: var(--accent); }
+.kv4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.kv4 .box { min-width: 0; }
+.kv4 .box .lbl { white-space: normal; }
+.cols > div { min-width: 0; }
+@media (max-width: 640px) { .cols { gap: 3px; } .cols span { font-size: 9.5px; letter-spacing: -.02em; } }
