@@ -335,7 +335,9 @@ def main():
     slot = pick_slot() if a.slot == "auto" else a.slot
     today = now_kst().strftime("%Y%m%d")
     log(f"슬롯={slot}, 오늘={today}, STORE={STORE}")
-    if not a.force and not is_trading_day(today):
+    # 장전(pre)은 오늘 시세가 아직 없어 pykrx 로 영업일을 판단할 수 없다(늘 '휴장'으로 나옴).
+    # 장전 수집(미국·매크로·백필·공시)은 국내 휴장일에 돌아도 해가 없으니 주말만 거른다.
+    if not a.force and (now_kst().weekday() >= 5 if slot == "pre" else not is_trading_day(today)):
         log("휴장일 → 종료")
     else:
         # 한 부분이 실패해도(예: KRX 로그인 서버 장애) 나머지는 계속하고 마지막에 실패로 알린다
