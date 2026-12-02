@@ -18,3 +18,8 @@ id = "여기에_KV_ID"
 # 비밀값은 파일에 쓰지 말고 아래 명령으로 등록:
 #   npx wrangler secret put KIS_APP_KEY
 #   npx wrangler secret put KIS_APP_SECRET
+
+# 예약 실행 (UTC). GitHub Actions 예약 대신 이 워커가 워크플로를 실행한다
+[triggers]
+crons = ["50 22 * * SUN-THU", "20 23 * * SUN-THU", "45 7 * * MON-FRI", "50 8 * * MON-FRI"]
+#   npx wrangler secret put GH_TOKEN   ← market-monitor·market-brief-bot 의 Actions 쓰기 권한 토큰

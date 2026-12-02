@@ -1,10 +1,8 @@
 name: update
 
 on:
-  schedule:
-    # GitHub cron 은 UTC 기준. 정시는 몰려서 지연되기 쉬워 몇 분 비켜 둠
-    - cron: "20 23 * * 0-4"   # 08:20 KST 월~금  장전: 매크로 갱신
-    - cron: "45 7 * * 1-5"    # 16:45 KST        마감: 일별 데이터 + 매크로
+  # 예약 실행은 GitHub schedule 이 이 계정에서 동작하지 않아 Cloudflare 워커(worker/)의 Cron Trigger 가
+  # workflow_dispatch 로 대신 실행한다: 08:20 KST slot=pre(장전), 16:45 KST slot=close(마감), 월~금.
   workflow_dispatch:
     inputs:
       slot:

@@ -103,6 +103,26 @@ function cors(env, req) {
   };
 }
 
+/* ───────── 예약 실행 (GitHub 예약 실행 대신) ─────────
+ * GitHub Actions 의 schedule 이 이 계정에서 동작하지 않아, Cloudflare Cron Trigger 가
+ * 정해진 시각에 워크플로를 workflow_dispatch 로 실행한다. 시각은 UTC (KST = UTC+9).
+ * 필요: 비밀값 GH_TOKEN (세분화 토큰, market-monitor·market-brief-bot 의 Actions: Read and write)
+ */
+const JOBS = {
+  "50 22 * * SUN-THU": [{ repo: "DK-KWON/market-brief-bot", wf: "market-brief.yml", inputs: { mode: "am" } }],   // 07:50 KST 아침 시황
+  "20 23 * * SUN-THU": [{ repo: "DK-KWON/market-monitor", wf: "update.yml", inputs: { slot: "pre" } }],          // 08:20 KST 장전 수집
+  "45 7 * * MON-FRI": [{ repo: "DK-KWON/market-monitor", wf: "update.yml", inputs: { slot: "close" } }],         // 16:45 KST 마감 수집
+  "50 8 * * MON-FRI": [{ repo: "DK-KWON/market-brief-bot", wf: "market-brief.yml", inputs: { mode: "pm" } }],    // 17:50 KST 저녁 시황
+};
+async function dispatch(env, { repo, wf, inputs }) {
+  const r = await fetch(`https://api.github.com/repos/${repo}/actions/workflows/${wf}/dispatches`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${env.GH_TOKEN}`, accept: "application/vnd.github+json", "user-agent": "market-monitor-cron", "content-type": "application/json" },
+    body: JSON.stringify({ ref: "main", inputs }),
+  });
+  console.log(`${repo} ${wf} ${JSON.stringify(inputs)} → ${r.status}${r.ok ? "" : " " + (await r.text()).slice(0, 200)}`);
+}
+
 export default {
   async fetch(req, env, ctx) {
     const url = new URL(req.url);
@@ -132,5 +152,12 @@ export default {
     const out = new Response(res.body, res);
     for (const [k, v] of Object.entries(cors(env, req))) out.headers.set(k, v);
     return out;
+  },
+
+  async scheduled(event, env, ctx) {
+    const jobs = JOBS[event.cron] || [];
+    if (!jobs.length) console.log(`등록되지 않은 예약: ${event.cron}`);
+    if (!env.GH_TOKEN) return console.log("GH_TOKEN 비밀값이 없어 실행하지 않음");
+    ctx.waitUntil(Promise.all(jobs.map((j) => dispatch(env, j))));
   },
 };
