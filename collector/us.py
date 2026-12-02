@@ -210,7 +210,7 @@ def valuation(fin: dict, price: float | None) -> dict:
 
 
 # ───────────────────────── 계산 ─────────────────────────
-def build(signals, build_mod, strat=None) -> dict:
+def build(signals, build_mod, strat=None, scorer=None) -> dict:
     """미국 데이터 전체를 받아 JSON 들을 쓴다. 반환: {"stocks": [...], "charts": {...}}"""
     uni = universe()
     if uni.empty:
@@ -284,8 +284,9 @@ def build(signals, build_mod, strat=None) -> dict:
     for row in list(charts.values()) + list(arch.values()):
         if row.get("a"):
             row["a"] = [round(x * 100, 1) if x is not None else None for x in row["a"]]   # 억달러 → 백만달러
+    sc = scorer(stocks, fin) if scorer else {}
     for t, row in charts.items():
         if t in fin:
-            row["fin"] = {**fin[t], "val": valuation(fin[t], row["c"][-1])}
+            row["fin"] = {**fin[t], "val": valuation(fin[t], row["c"][-1]), **sc.get(t, {})}
     log(f"미국: {len(stocks)}종목, 국면 {regime.get('score') if regime else None}, VCP {len(vcp['rows'])}")
     return {"stocks": stocks, "charts": charts, "arch": arch}

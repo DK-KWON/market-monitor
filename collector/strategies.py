@@ -156,3 +156,32 @@ def earnings_accel(stocks: list[dict], fin: dict[str, dict], min_val20: float = 
                     "opm": round(op[i] / rev[i] * 100, 1) if rev[i] else None})
     out.sort(key=lambda x: (not x["accel"], -(x["rs"] or 0)))
     return out
+
+
+def similar(close: pd.DataFrame, value: pd.DataFrame, min_val: float) -> dict:
+    """'비슷한 상황에서는?' — 52주 고점 대비 하락 폭 구간별로, 과거에 그 구간에 있던 종목들의
+    20·60거래일 뒤 수익률 분포 (5거래일마다 표본)."""
+    close = close.sort_index()
+    f = _features(close, value, min_val)
+    liq = f["liq"]
+    dd = (close / close.rolling(252, min_periods=200).max() - 1) * 100
+    f20 = (close.shift(-20) / close - 1) * 100
+    f60 = (close.shift(-60) / close - 1) * 100
+    edges = [0, -10, -25, -40, -55, -100]
+    buckets = []
+    T = len(close)
+    for hi, lo in zip(edges[:-1], edges[1:]):
+        s60, s20 = [], []
+        for t in range(252, T - 20, STEP):
+            m = liq.iloc[t] & (dd.iloc[t] <= hi) & (dd.iloc[t] > lo)
+            if t < T - 60:
+                s60 += f60.iloc[t][m].dropna().tolist()
+            s20 += f20.iloc[t][m].dropna().tolist()
+        if len(s60) < 30:
+            continue
+        a = np.array(s60)
+        buckets.append({"hi": hi, "lo": lo, "n": int(len(a)), "med60": round(float(np.median(a)), 1),
+                        "pos60": round(float((a > 0).mean() * 100)), "p10": round(float(np.percentile(a, 10)), 1),
+                        "p90": round(float(np.percentile(a, 90)), 1), "med20": round(float(np.median(s20)), 1) if s20 else None})
+    return {"from": close.index[252].strftime("%Y-%m-%d") if T > 252 else None, "to": close.index[-1].strftime("%Y-%m-%d"),
+            "buckets": buckets}

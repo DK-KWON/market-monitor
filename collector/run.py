@@ -158,9 +158,10 @@ def run_daily(today: str):
     write_json("vcp.json", vcp)
     write_strategies("strategy.json", clean["close"], clean["value"], stocks, fin, MIN_VAL20 * 1e8, MIN_VAL20)
     charts = signals.build_charts(panel, adj, [r["c"] for r in stocks])
+    sc = company_scores(stocks, fin)
     for code, row in charts.items():
         if code in fin or code in val:
-            row["fin"] = {**fin.get(code, {}), "val": val.get(code, {})}
+            row["fin"] = {**fin.get(code, {}), "val": val.get(code, {}), **sc.get(code, {})}
     write_charts(charts, "KR")
     arch = signals.build_charts(panel, adj, [r["c"] for r in stocks], part="arch")
     write_charts(arch, "KR", "charts_arch", arch_targets("KR", adj.index[0].strftime("%Y-%m-%d"), list(arch), events))
@@ -199,6 +200,16 @@ def apply_valuation(stocks, val, fin, mcap):
 MIN_VAL20 = 10   # 국내 유동성 기준: 20일 평균 거래대금 10억원 이상
 
 
+def company_scores(stocks, fin):
+    """기업 한눈에 점수 + 업종 중간값 (실패해도 나머지에 영향 없음)."""
+    try:
+        import scores
+        return scores.build(stocks, fin)
+    except Exception as e:  # noqa: BLE001
+        log(f"기업 점수 실패: {e}")
+        return {}
+
+
 def write_strategies(name, close, value, stocks, fin, min_val, min_val20):
     """추가 스크린 + 전략 성적표 (실패해도 나머지에 영향 없음)."""
     try:
@@ -206,7 +217,8 @@ def write_strategies(name, close, value, stocks, fin, min_val, min_val20):
         out = {"asof": close.index.max().strftime("%Y-%m-%d"),
                "score": strategies.scorecard(close, value, min_val),
                **strategies.screens(close, value, stocks, min_val),
-               "accel": strategies.earnings_accel(stocks, fin, min_val20)}
+               "accel": strategies.earnings_accel(stocks, fin, min_val20),
+               "similar": strategies.similar(close, value, min_val)}
         write_json(name, out)
         log(f"{name}: 모멘텀 {len(out['momentum'])} · 저변동성 {len(out['lowvol'])} · 실적 가속 {len(out['accel'])} · 성적표 {len(out['score'].get('rows', []))}개 전략")
     except Exception as e:  # noqa: BLE001
@@ -218,7 +230,7 @@ def run_us():
     """미국 시장 (실패해도 국내 데이터에는 영향 없음)."""
     try:
         import us
-        res = us.build(signals, build, write_strategies)
+        res = us.build(signals, build, write_strategies, company_scores)
         if res:
             write_charts(res["charts"], "US")
             first = min((r["d"][0] for r in res["arch"].values() if r.get("d")), default="")
