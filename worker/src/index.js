@@ -71,7 +71,7 @@ async function stockQuote(env, token, code) {
   const o = await kisGet(env, token, "/uapi/domestic-stock/v1/quotations/inquire-price", "FHKST01010100",
     { FID_COND_MRKT_DIV_CODE: "J", FID_INPUT_ISCD: code });
   return { key: code, name: code, kind: "stock", value: num(o.stck_prpr), chg: num(o.prdy_vrss), chg_pct: num(o.prdy_ctrt),
-    high: num(o.stck_hgpr), low: num(o.stck_lwpr), open: num(o.stck_oprc), vol: num(o.acml_vol) };
+    high: num(o.stck_hgpr), low: num(o.stck_lwpr), open: num(o.stck_oprc), vol: num(o.acml_vol), tval: num(o.acml_tr_pbmn) };
 }
 
 async function fetchQuotes(env, codes = []) {

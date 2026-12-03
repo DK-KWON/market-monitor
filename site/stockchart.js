@@ -39,7 +39,7 @@
       localization: { locale: "ko-KR", priceFormatter: (x) => (x < 0 ? "" : nf(x)) },
     });
 
-    const n = data.d.length;
+    let n = data.d.length;
     const hasOHLC = !!(data.o && data.h && data.l);
     const bars = data.d.map((t, i) => {
       const c = data.c[i];
@@ -50,6 +50,7 @@
     });
     const main = chart.addCandlestickSeries({ upColor: up, downColor: down, borderVisible: false, wickUpColor: up, wickDownColor: down, priceLineVisible: false });
     main.setData(bars);
+    let volSeries = null;
 
     // 이동평균: 선택한 기간만 표시 (선택은 브라우저에 저장, 모든 차트 공통)
     const maSeries = {};
@@ -66,8 +67,9 @@
     }
 
     if (data.a) {
-      const vol = chart.addHistogramSeries({ priceScaleId: "vol", priceFormat: { type: "volume" }, priceLineVisible: false, lastValueVisible: false });
+      const vol = volSeries = chart.addHistogramSeries({ priceScaleId: "vol", priceFormat: { type: "volume" }, priceLineVisible: false, lastValueVisible: false });
       chart.priceScale("vol").applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } });
+      volSeries = vol;
       vol.setData(data.d.map((t, i) => ({ time: t, value: data.a[i] || 0, color: (bars[i].close >= bars[i].open ? up : down) + "66" })));
     }
     function showDays(days) {
@@ -90,8 +92,24 @@
     chart.subscribeCrosshairMove((p) => legend(p && p.time ? indexOf[p.time] : null));
     setMA(opts.ma || load("dk.ma", [20, 60, 120]));
 
+    // 실시간: 오늘 봉을 추가하거나 고침 (q: {value, open, high, low, tval(원)}, day: "YYYY-MM-DD")
+    function liveBar(q, day) {
+      if (!q || !(q.value > 0)) return;
+      const last = bars[bars.length - 1];
+      if (last && last.time > day) return;
+      const o = q.open > 0 ? q.open : q.value, hi = Math.max(q.high || 0, o, q.value), lo = Math.min(q.low > 0 ? q.low : q.value, o, q.value);
+      const bar = { time: day, open: o, high: hi, low: lo, close: q.value };
+      if (last && last.time === day) { bars[bars.length - 1] = bar; data.c[data.c.length - 1] = q.value; }
+      else { bars.push(bar); data.d.push(day); data.c.push(q.value); if (data.a) data.a.push(0); indexOf[day] = bars.length - 1; }
+      n = bars.length;
+      main.update({ ...bar });
+      if (data.a && q.tval > 0) { data.a[n - 1] = q.tval / 1e8; volSeries?.update({ time: day, value: data.a[n - 1], color: (bar.close >= bar.open ? up : down) + "66" }); }
+      for (const [p, s] of Object.entries(maSeries)) { const k = +p; if (n >= k) s.update({ time: day, value: data.c.slice(n - k).reduce((a, b) => a + b, 0) / k }); }
+      legend(null);
+    }
+
     const api = {
-      setMA, showDays, destroy() { chart.remove(); },
+      setMA, showDays, live: liveBar, destroy() { chart.remove(); },
       setMode() {}, mode: "none", pending: false, count: 0, onChange() {}, undo() {}, clear() {},
     };
     if (!opts.draw) return api;
@@ -123,7 +141,7 @@
     });
 
     return {
-      setMA, showDays, destroy() { chart.remove(); },
+      setMA, showDays, live: liveBar, destroy() { chart.remove(); },
       setMode(m) { mode = m; pending = null; main.setMarkers([]); el.style.cursor = m === "none" ? "" : "crosshair"; },
       get mode() { return mode; },
       get pending() { return !!pending; },

@@ -285,6 +285,12 @@ function paintLiveStock(el) {
   }
   c.className = `lc num ${sgn(q.chg_pct)}${el.dataset.fmt === "head" ? " chg" : ""}`;
   if (b) { b.hidden = !["open", "pre"].includes(LIVE.session); b.textContent = LIVE.session === "open" ? "실시간" : "장 시작 전"; }
+  // 차트 마지막 봉: 장중이거나, 장 마감 뒤 아직 오늘 데이터가 수집되기 전(평일 15:30~20:00)이면 오늘 봉으로 반영
+  if (el.dataset.fmt === "head" && stockChart?.live) {
+    const k = new Date(Date.now() + 9 * 3600e3), hm = k.getUTCHours() * 100 + k.getUTCMinutes(), wd = k.getUTCDay();
+    const ok = LIVE.session === "open" || (wd >= 1 && wd <= 5 && hm >= 1530 && hm < 2000 && q.open > 0);
+    if (ok) stockChart.live(q, k.toISOString().slice(0, 10));
+  }
 }
 function paintLive(el) {
   const q = (LIVE?.items || []).find((x) => x.name === el.dataset.live || x.key === el.dataset.live);
@@ -1169,6 +1175,7 @@ async function stockChartTab(v, r, data) {
     legend, el);
   requestAnimationFrame(() => {
     stockChart = window.StockChart.mount(el, legend, data, { code: r.c, draw: true, unit: us_ ? "M$" : "억", digits: us_ ? 2 : 0, days: SPAN_DAYS[span] });
+    paintAllLive();
     const redraw = () => {
       drawBar.replaceChildren(
         h("div", { class: "seg" }, tools.map(([m, l]) => h("button", { class: stockChart.mode === m ? "on" : null, onclick: () => { stockChart.setMode(m); redraw(); } }, l))),
