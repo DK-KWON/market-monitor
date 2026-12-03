@@ -425,3 +425,4 @@ a.chk-row:hover { text-decoration: none; }
 .pf-filing .num, .pf-doc .num { white-space: nowrap; flex: none; }
 .pf-orig { margin-top: 10px; padding: 12px 14px; border-radius: 10px; background: var(--chip); color: var(--text-2); font-size: 13px; }
 .live-badge { color: var(--up); background: color-mix(in srgb, var(--up) 12%, var(--surface)); font-size: 11px; }
+.vcp-tips { display: grid; gap: 4px; margin: 12px 0; padding: 12px 14px; border-radius: 12px; background: var(--chip); font-size: 13.5px; line-height: 1.6; }

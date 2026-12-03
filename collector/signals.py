@@ -323,12 +323,16 @@ def build_vcp(adj_close: pd.DataFrame, value: pd.DataFrame, stocks: list[dict],
             continue
         ok_dry, ok_last = dry <= VCP_DRYUP, last <= VCP_LAST_MAX
         miss = [x for x, ok in (("거래대금", ok_dry), ("마지막 조정 폭", ok_last)) if not ok]
+        # 질 등급 (1,554종목·10,965건 돌파 백테스트 결과 반영: 2~3단계 > 4단계 이상, 마지막 수축 얕을수록·베이스 길수록 승률↑)
+        nT, base_len = len(tseq), len(h_) - i0
+        good = [x for x, ok in (("2~3단계", 2 <= nT <= 3), ("마지막 수축 6% 이하", last <= 6.0), ("베이스 8주 이상", base_len >= 40)) if ok]
+        grade = "주의" if nT >= 4 else ("A" if len(good) == 3 else "B" if len(good) == 2 else "C")
         rows.append({"c": code, "n": r["n"], "m": r["m"], "s": r["s"], "p": p, "rs": r["rs"], "cap": r["cap"],
-                     "tier": "확인" if not miss else "관찰", "miss": miss,
+                     "tier": "확인" if not miss else "관찰", "miss": miss, "grade": grade, "good": good,
                      "depths": [round(float(x), 1) for x in tseq], "swings": len(depths),
                      "base": len(h_) - i0, "dry": round((dry - 1) * 100, 1),
                      "pivot": pivot, "to_pivot": round(to_pivot, 2), "hi52": r["hi52"]})
-    rows.sort(key=lambda x: (x["tier"] != "확인", x["to_pivot"], -x["rs"]))
+    rows.sort(key=lambda x: (x["grade"] == "주의", x["tier"] != "확인", "ABC주의".find(x["grade"]), x["to_pivot"], -x["rs"]))
     fn["확인"] = sum(x["tier"] == "확인" for x in rows)
     return {"asof": adj_close.index[-1].strftime("%Y-%m-%d"), "rows": rows, "funnel": fn,
             "rules": {"rs_min": VCP_RS_MIN, "from_high": VCP_FROM_HIGH, "base_max": VCP_BASE_MAX, "swing": VCP_SWING,

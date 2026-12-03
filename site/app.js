@@ -1561,13 +1561,25 @@ function vcpBody(v, d) {
   if (!d) return v.append(h("div", { class: "empty" }, "데이터가 아직 없어요."));
   const r = d.rules || {};
   const tier = UI.get("sc.vt", "전체");
-  const rows = d.rows.filter((x) => tier === "전체" || (x.tier || "확인") === tier);
+  const hide4 = UI.get("sc.v4", true);
+  const rows = d.rows.filter((x) => (tier === "전체" || (x.tier || "확인") === tier) && !(hide4 && x.grade === "주의"));
+  const n4 = d.rows.filter((x) => x.grade === "주의").length;
+  const GR = { A: ["good", "A"], B: ["", "B"], C: ["off", "C"], 주의: ["def", "4단계+"] };
   const fn = d.funnel ? Object.entries(d.funnel) : [];
   const nT = (x) => x.tier || "확인";
   v.append(
     fn.length ? h("div", { class: "funnel" }, fn.map(([k, n], i) => h("span", {}, i ? h("i", {}, "→") : null, h("b", { class: "num" }, fmt(n)), " ", k))) : null,
-    h("div", { class: "filters" }, seg(["전체", "확인", "관찰"], tier, (x) => { UI.set("sc.vt", x); route(); })),
-    rows.length ? table(rows, [nameCol, { k: "tier", t: "단계", l: true, f: (x) => h("span", { class: `pill ${nT(x) === "확인" ? "good" : "mid"}` }, nT(x)) },
+    h("div", { class: "filters", style: { display: "flex", gap: "10px", flexWrap: "wrap", alignItems: "center" } },
+      seg(["전체", "확인", "관찰"], tier, (x) => { UI.set("sc.vt", x); route(); }),
+      n4 ? h("label", { class: "lbl", style: { display: "flex", gap: "6px", alignItems: "center" } },
+        h("input", { type: "checkbox", checked: hide4 ? true : null, onchange: (e) => { UI.set("sc.v4", e.target.checked); route(); } }), `4단계 이상 숨기기 (${n4}개)`) : null),
+    h("div", { class: "vcp-tips" },
+      h("b", {}, "백테스트로 본 VCP 고르는 법"),
+      h("span", {}, "2~3단계가 가장 낫고 4단계 이상은 피하기 · 마지막 수축 6% 이하 · 베이스 8주 이상 · 손절은 매수가 −5~7% 고정 · 한 번에 계좌의 1%만 위험(손절 −7%면 비중 약 14%)"),
+      h("small", { class: "muted" }, "미국·한국 1,554종목 돌파 10,965건 검증 결과: VCP는 수익을 키우기보다 하락 폭을 줄여 손절을 좁게 잡게 해 주는 패턴. 승률 40% 안팎이라 6연패도 흔해요.")),
+    rows.length ? table(rows, [nameCol,
+      { k: "grade", t: "등급", l: true, f: (x) => (x.grade ? h("span", { class: `pill ${GR[x.grade][0]}`, title: (x.good || []).join(" · ") || "해당 없음" }, GR[x.grade][1]) : "–") },
+      { k: "tier", t: "단계", l: true, f: (x) => h("span", { class: `pill ${nT(x) === "확인" ? "good" : "mid"}` }, nT(x)) },
       { k: "s", t: "업종", l: true }, { k: "p", t: "현재가", f: (x) => priceFmt(x) }, { k: "rs", t: "RS", f: (x) => rsBadge(x.rs) },
       { k: "depths", t: "조정 폭 (T)", l: true, f: (x) => h("span", { class: "num" }, x.depths.map((y) => `${y}%`).join(" → "), h("small", { class: "muted" }, ` ${x.depths.length}T`)) },
       { k: "base", t: "베이스", f: (x) => (isNum(x.base) ? `${Math.round(x.base / 5)}주` : "–") },
@@ -1581,6 +1593,7 @@ function vcpBody(v, d) {
         h("li", {}, `베이스: 최근 ${r.base_max ?? 130}거래일 최고점에서 ${r.base_min ?? 15}거래일 이상 지난 조정 구간`),
         h("li", {}, `수축: 첫 조정 ${r.first_min ?? 8}~${r.first_max ?? 50}%로 (거의) 가장 깊고, 마지막 조정이 (거의) 가장 얕으며, 중간에 다시 크게 넓어지지 않음`),
         h("li", {}, `확인: 마지막 조정 ${r.last_max}% 이하 + 최근 10일 거래대금이 50일 평균의 ${Math.round(r.dryup * 100)}% 이하 + 피벗 아래 ${r.pivot_below ?? 12}% ~ 위 ${r.pivot_above ?? 5}% · 관찰: 하나가 덜 된 종목`),
+        h("li", {}, "등급: A = 2~3단계 + 마지막 수축 6% 이하 + 베이스 8주 이상 모두 충족, B = 둘, C = 하나 이하, 4단계+ = 수축이 4번 이상(백테스트에서 성과가 가장 나빴던 구간). 표의 등급에 마우스를 올리면 충족한 항목이 보여요"),
         h("li", {}, "기계적인 근사라 실제 판단 전에는 차트로 꼭 확인하세요"))));
 }
 
