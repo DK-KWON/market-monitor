@@ -1,7 +1,8 @@
 /**
  * 실시간 시세 중계 (Cloudflare Worker)
  *
- *   GET /quotes  →  { ts, session, items: [{ key, name, value, chg, chg_pct, up, down, kind }] }
+ *   GET /quotes              →  { ts, session, items: [{ key, name, value, chg, chg_pct, up, down, kind }] }  (지수)
+ *   GET /quotes?codes=005930,000660  →  지수 + 요청한 국내 종목 현재가 (최대 20개, 6자리 코드만)
  *
  * - KIS 앱키·시크릿은 Worker 비밀값(secret)으로만 보관 → 브라우저에는 절대 노출되지 않음
  * - 접근 토큰은 KV 에 저장해 24시간 재사용 (KIS 토큰 발급은 1분 1회 제한)
@@ -66,7 +67,14 @@ async function kisGet(env, token, path, trId, params) {
 
 const num = (x) => (x === undefined || x === null || x === "" ? null : Number(x));
 
-async function fetchQuotes(env) {
+async function stockQuote(env, token, code) {
+  const o = await kisGet(env, token, "/uapi/domestic-stock/v1/quotations/inquire-price", "FHKST01010100",
+    { FID_COND_MRKT_DIV_CODE: "J", FID_INPUT_ISCD: code });
+  return { key: code, name: code, kind: "stock", value: num(o.stck_prpr), chg: num(o.prdy_vrss), chg_pct: num(o.prdy_ctrt),
+    high: num(o.stck_hgpr), low: num(o.stck_lwpr), open: num(o.stck_oprc), vol: num(o.acml_vol) };
+}
+
+async function fetchQuotes(env, codes = []) {
   const token = await getToken(env);
   const items = [];
   for (const ix of INDICES) {
@@ -81,6 +89,12 @@ async function fetchQuotes(env) {
       chg_pct: pct,
       up: num(o.ascn_issu_cnt), down: num(o.down_issu_cnt),
     });
+  }
+  // 사이트가 요청한 종목 (보고 있는 종목 + 관심·보유). KIS 초당 호출 제한 때문에 5개씩 나눠서
+  for (let i = 0; i < codes.length; i += 5) {
+    const got = await Promise.all(codes.slice(i, i + 5).map((c) => stockQuote(env, token, c).catch(() => null)));
+    items.push(...got.filter(Boolean));
+    if (i + 5 < codes.length) await new Promise((r) => setTimeout(r, 300));
   }
   // 선택: 종목 몇 개 (STOCKS="005930:삼성전자,000660:SK하이닉스")
   for (const pair of (env.STOCKS || "").split(",").filter(Boolean).slice(0, 10)) {
@@ -132,13 +146,14 @@ export default {
     const sess = session();
     const ttl = sess === "open" ? Number(env.CACHE_SEC || 15) : 300;
     const cache = caches.default;
-    const cacheKey = new Request(`${url.origin}/quotes`, { method: "GET" });
+    const codes = [...new Set((url.searchParams.get("codes") || "").split(",").map((x) => x.trim()).filter((x) => /^\d{6}$/.test(x)))].sort().slice(0, 20);
+    const cacheKey = new Request(`${url.origin}/quotes?codes=${codes.join(",")}`, { method: "GET" });
 
     let res = await cache.match(cacheKey);
     if (!res) {
       let body, status = 200;
       try {
-        body = { ts: new Date().toISOString(), session: sess, items: await fetchQuotes(env) };
+        body = { ts: new Date().toISOString(), session: sess, items: await fetchQuotes(env, codes) };
       } catch (e) {
         body = { ts: new Date().toISOString(), session: sess, items: [], error: String(e.message || e) };
         status = 502;

@@ -247,12 +247,44 @@ async function setupSearch() {
 
 /* ───────── 실시간 지수 (워커) ───────── */
 let LIVE = null, liveTimer = null;
+/** 실시간으로 받을 국내 종목: 지금 보는 종목 + 관심 + 보유 (6자리 코드, 최대 20개) */
+function liveCodes() {
+  const m = /[?&]c=(\d{6})(?:&|$)/.exec(decodeURIComponent(location.hash));
+  const jr = LS.get("dk.journal", []).filter((t) => t.status === "open").map((t) => t.c);
+  return [...new Set([m?.[1], ...jr, ...watchList()].filter((c) => /^\d{6}$/.test(c || "")))].slice(0, 20).sort();
+}
+let liveKey = "";
 async function pollLive() {
   if (!CFG.QUOTES_URL) return;
-  try { LIVE = await fetch(CFG.QUOTES_URL, { cache: "no-store" }).then((r) => r.json()); } catch { LIVE = null; }
-  document.querySelectorAll("[data-live]").forEach((el) => paintLive(el));
+  const codes = liveCodes();
+  liveKey = codes.join(",");
+  const url = codes.length ? `${CFG.QUOTES_URL}?codes=${liveKey}` : CFG.QUOTES_URL;
+  try { LIVE = await fetch(url, { cache: "no-store" }).then((r) => r.json()); } catch { LIVE = null; }
+  paintAllLive();
   clearTimeout(liveTimer);
   liveTimer = setTimeout(pollLive, (LIVE?.session === "open" ? (CFG.POLL_SEC || 15) : 180) * 1000);
+}
+/** 화면이 바뀌면: 필요한 종목이 달라졌을 때만 바로 다시 받고, 아니면 가진 값으로 칠함 */
+function liveAfterRoute() {
+  if (liveCodes().join(",") !== liveKey) pollLive(); else paintAllLive();
+}
+function paintAllLive() {
+  document.querySelectorAll("[data-live]").forEach((el) => paintLive(el));
+  document.querySelectorAll("[data-live-code]").forEach((el) => paintLiveStock(el));
+}
+function paintLiveStock(el) {
+  const q = (LIVE?.items || []).find((x) => x.kind === "stock" && x.key === el.dataset.liveCode);
+  if (!q || !isNum(q.value) || !q.value) return;
+  const v = el.querySelector(".lv"), c = el.querySelector(".lc"), b = el.querySelector(".lbadge");
+  if (el.dataset.fmt === "head") {
+    v.textContent = `${fmt(q.value)}원`;
+    c.textContent = `${q.chg > 0 ? "+" : ""}${fmt(q.chg)}원 (${pct(q.chg_pct)})`;
+  } else {
+    v.textContent = fmt(q.value);
+    c.textContent = pct(q.chg_pct);
+  }
+  c.className = `lc num ${sgn(q.chg_pct)}${el.dataset.fmt === "head" ? " chg" : ""}`;
+  if (b) { b.hidden = !["open", "pre"].includes(LIVE.session); b.textContent = LIVE.session === "open" ? "실시간" : "장 시작 전"; }
 }
 function paintLive(el) {
   const q = (LIVE?.items || []).find((x) => x.name === el.dataset.live || x.key === el.dataset.live);
@@ -480,7 +512,7 @@ async function rail() {
     h("div", { class: "tabs", style: { marginBottom: "6px" } }, ["관심", "보유"].map((k) => h("button", { class: k === tab ? "on" : null, onclick: () => { UI.set("rail.t", k); route(); } }, k))),
     rows.length ? rows.map((r) => h("a", { class: "row", href: `#stock?c=${r.c}`, style: { gridTemplateColumns: "minmax(0,1fr) auto" } },
       h("span", { style: { minWidth: 0 } }, h("span", { class: "nm" }, r.n), h("span", { class: "code" }, r.c)),
-      h("span", { class: "rt" }, h("b", { class: "num" }, priceFmt(r)), h("span", { class: `num ${sgn(r.r1d)}` }, pct(r.r1d)))))
+      h("span", { class: "rt", "data-live-code": isUS(r) ? null : r.c, "data-fmt": "row" }, h("b", { class: "num lv" }, priceFmt(r)), h("span", { class: `lc num ${sgn(r.r1d)}` }, pct(r.r1d)))))
       : h("p", { class: "hint" }, tab === "보유" ? "종목 페이지의 '매수 계산'에서 일지에 추가하면 여기에 보여요." : "종목 페이지에서 ☆ 관심을 누르면 여기에 모여요.")));
   const me = await myEventsSection();
   if (me) el.append(me);
@@ -1100,8 +1132,10 @@ async function renderStock(v, params) {
         us_ ? null : h("a", { href: `#kr?t=종목&sec=${encodeURIComponent(r.s)}` }, "같은 업종 종목")),
       h("div", { style: { display: "flex", alignItems: "baseline", gap: "8px", flexWrap: "wrap" } }, h("h1", {}, r.n), h("span", { class: "code", style: { fontSize: "13px" } }, us_ ? r.c : `${r.c} · ${r.m}`)),
       h("div", { style: { display: "flex", alignItems: "baseline", gap: "10px", marginTop: "2px", flexWrap: "wrap" } },
-        h("b", { class: "price num" }, us_ ? `$${fmt(r.p, 2)}` : `${fmt(r.p)}원`),
-        h("span", { class: `chg num ${sgn(r.r1d)}` }, isNum(prev) ? `${r.r1d > 0 ? "+" : ""}${us_ ? "$" + fmt(r.p - prev, 2) : fmt(r.p - prev) + "원"} (${pct(r.r1d)})` : pct(r.r1d)))),
+        h("span", { "data-live-code": us_ ? null : r.c, "data-fmt": "head", style: { display: "contents" } },
+          h("b", { class: "price num lv" }, us_ ? `$${fmt(r.p, 2)}` : `${fmt(r.p)}원`),
+          h("span", { class: `lc chg num ${sgn(r.r1d)}` }, isNum(prev) ? `${r.r1d > 0 ? "+" : ""}${us_ ? "$" + fmt(r.p - prev, 2) : fmt(r.p - prev) + "원"} (${pct(r.r1d)})` : pct(r.r1d)),
+          us_ ? h("span", { class: "lbl" }, "종가 기준") : h("span", { class: "pill lbadge live-badge", hidden: true }, "실시간")))),
     h("div", { class: "acts" }, star, h("a", { class: "btn primary", href: `#stock?c=${r.c}&t=매수 계산` }, "매수 계산 · 일지에 추가"))));
   v.append(h("nav", { class: "subnav", "aria-label": "종목 메뉴" }, STOCK_TABS.map((t) => h("a", { href: `#stock?c=${r.c}&t=${t}`, class: t === tab ? "on" : null }, t))));
   const data = await loadBars(r.c);
@@ -1988,6 +2022,7 @@ async function route() {
   charts.forEach((c) => c.resize());
   if (route.last !== id) window.scrollTo(0, 0);
   route.last = id;
+  liveAfterRoute();
 }
 
 async function boot() {
@@ -1996,7 +2031,6 @@ async function boot() {
   document.querySelectorAll(".theme button").forEach((b) => b.addEventListener("click", () => setTheme(b.dataset.t)));
   window.addEventListener("hashchange", route);
   setupSearch();
-  pollLive();
   route();
 }
 boot();
