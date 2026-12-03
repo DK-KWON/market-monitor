@@ -426,3 +426,32 @@ a.chk-row:hover { text-decoration: none; }
 .pf-orig { margin-top: 10px; padding: 12px 14px; border-radius: 10px; background: var(--chip); color: var(--text-2); font-size: 13px; }
 .live-badge { color: var(--up); background: color-mix(in srgb, var(--up) 12%, var(--surface)); font-size: 11px; }
 .vcp-tips { display: grid; gap: 4px; margin: 12px 0; padding: 12px 14px; border-radius: 12px; background: var(--chip); font-size: 13.5px; line-height: 1.6; }
+
+/* 설명 상자 · 와인스타인 단계 · 매매 계획 */
+.guide { margin: 12px 0; padding: 12px 14px 10px; border-radius: 12px; background: var(--chip); font-size: 13.5px; line-height: 1.6; }
+.guide > b { font-size: 14px; }
+.guide ol { margin: 6px 0 6px; padding-left: 20px; }
+.guide li { margin: 3px 0; }
+.guide li > b { color: var(--text); }
+.guide small { display: block; font-size: 12.5px; line-height: 1.55; }
+.stage-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.stage-steps li { padding: 9px 11px; border-radius: 10px; border: 1px solid var(--line); opacity: .72; }
+.stage-steps li.on { opacity: 1; border-color: var(--series); background: color-mix(in srgb, var(--series) 7%, var(--surface)); }
+.stage-steps .st-h { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; align-items: baseline; }
+.stage-steps .st-h b { font-size: 14px; }
+.stage-steps .st-h .lbl { font-size: 11.5px; }
+.stage-steps p { margin: 3px 0 0; font-size: 12.5px; line-height: 1.55; color: var(--text-2); }
+.plan-item { border-top: 1px solid var(--line); padding: 10px 0; }
+.plan-item summary { cursor: pointer; display: flex; align-items: center; flex-wrap: wrap; gap: 2px; }
+.plan-q { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px; margin-top: 10px; }
+.plan-q label, .plan-sel label { display: grid; gap: 4px; font-size: 13px; color: var(--text-2); }
+.plan-q label > span { font-weight: 600; color: var(--text); }
+.plan-q textarea { width: 100%; box-sizing: border-box; resize: vertical; font: inherit; font-size: 13.5px; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); color: var(--text); }
+.plan-sel { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 10px; }
+.plan-sel select { min-width: 160px; }
+.plan-read { padding: 10px 0; border-top: 1px solid var(--line); font-size: 13.5px; }
+.plan-read dl { margin: 6px 0 0; display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; }
+.plan-read dt { color: var(--text-3); }
+.plan-read dd { margin: 0; white-space: pre-wrap; }
+.lbl.why { display: inline-block; min-width: 220px; max-width: 420px; white-space: normal; line-height: 1.45; }
+@media (max-width: 640px) { .plan-read dl { grid-template-columns: 1fr; } .lbl.why { min-width: 180px; } }

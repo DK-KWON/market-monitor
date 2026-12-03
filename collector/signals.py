@@ -220,6 +220,8 @@ VCP_DRYUP = 0.8          # 최근 10일 거래대금이 50일 평균의 80% 이�
 VCP_WATCH_DRY = 1.0
 VCP_PIVOT_BELOW = 12.0   # 피벗보다 12% 넘게 아래면 아직 이르다
 VCP_PIVOT_ABOVE = 5.0    # 피벗을 5% 넘게 돌파했으면 이미 늦었다
+VCP_START = 4.0          # 분석글 규칙: 고점 대비 4% 하락 → 수축 시작
+VCP_RECOVER = 0.9        # 하락폭의 90% 되돌림 → 수축 끝
 
 
 def _swings(hi: np.ndarray, lo: np.ndarray, t: float) -> list[tuple[float, float, int, int]]:
@@ -246,11 +248,43 @@ def _swings(hi: np.ndarray, lo: np.ndarray, t: float) -> list[tuple[float, float
     return out
 
 
+def contractions(h: np.ndarray, l: np.ndarray) -> list[tuple[int, float, float]]:
+    """VCP 분석글 규칙: 고점에서 4% 빠지면 수축 시작, 그 하락폭의 90%를 되돌리면 수축 끝.
+    끝에서부터 앞으로 거슬러 가며 '앞 수축이 더 깊은' 동안만 이어 붙인 마지막 수축 묶음을 돌려준다.
+    (시작 고점 위치, 깊이 %, 시작 고점 가격). 마지막 수축은 진행 중일 수 있다."""
+    peak, pk_i, trough, in_c = h[0], 0, None, False
+    cons = []
+    for i in range(1, len(h)):
+        if not in_c:
+            if h[i] >= peak:
+                peak, pk_i = h[i], i
+            elif (peak - l[i]) / peak * 100 >= VCP_START:
+                in_c, trough = True, l[i]
+        else:
+            if l[i] < trough:
+                trough = l[i]
+            if h[i] >= trough + VCP_RECOVER * (peak - trough):
+                cons.append((pk_i, (peak - trough) / peak * 100, peak))
+                in_c, peak, pk_i = False, h[i], i
+    if in_c:
+        cons.append((pk_i, (peak - trough) / peak * 100, peak))
+    if not cons:
+        return []
+    tail = [cons[-1]]
+    for x in reversed(cons[:-1]):
+        if x[1] > tail[0][1]:
+            tail.insert(0, x)
+        else:
+            break
+    return tail
+
+
 def build_vcp(adj_close: pd.DataFrame, value: pd.DataFrame, stocks: list[dict],
               high: pd.DataFrame | None = None, low: pd.DataFrame | None = None, min_val20: float = 0.0) -> dict:
     """미너비니 VCP 근사.
     1) 추세 템플릿(종가 > 50 > 150 > 200일선, 200일선 상승) + RS + 52주 고점 근처
-    2) 최근 130일 최고점부터 고가·저가 지그재그로 조정을 찾아, 첫 조정이 가장 깊고 마지막 2번 이상이 차례로 얕아짐
+    2) 최근 130일 고가·저가에서 분석글 규칙(4% 하락 → 수축 시작, 90% 되돌림 → 수축 끝)으로 수축을 찾아,
+       끝에서부터 차례로 얕아진 수축이 2번 이상 (2022~26 백테스트에서 기존 지그재그 판정보다 성과가 좋았음)
     3) 마지막 조정이 작고(≤10%), 거래대금이 마르고, 주가가 피벗(마지막 고점) 근처
     조건을 다 갖추면 "확인", 거래대금·마지막 조정 폭 중 하나가 덜 된 종목은 "관찰"."""
     by_code = {r["c"]: r for r in stocks}
@@ -284,33 +318,22 @@ def build_vcp(adj_close: pd.DataFrame, value: pd.DataFrame, stocks: list[dict],
         l_ = lo_df[code].fillna(c).iloc[-VCP_BASE_MAX:].to_numpy(float)
         if np.isnan(h_).any() or np.isnan(l_).any():
             continue
-        i0 = int(np.argmax(h_))
-        if len(h_) - i0 < VCP_BASE_MIN:
-            continue                                        # 최고점이 너무 최근 → 아직 베이스가 아님
+        cons = contractions(h_, l_)
+        if not cons:
+            continue
+        base_len = len(h_) - cons[0][0]
+        if base_len < VCP_BASE_MIN:
+            continue                                        # 베이스가 3주도 안 됨
         fn["3주 이상 베이스"] += 1
-        c_ = c.iloc[-VCP_BASE_MAX:].to_numpy(float)
-        rng = np.nanmean(((h_ - l_) / np.where(c_ > 0, c_, np.nan))[-20:]) * 100
-        sw = _swings(h_[i0:], l_[i0:], max(VCP_SWING, VCP_SWING_ATR * (rng if np.isfinite(rng) else 0)))
-        if not sw or any(pk <= 0 for pk, *_ in sw):
-            continue
-        depths = [(pk - tr) / pk * 100 for pk, tr, _, _ in sw]
-        if len(depths) < 2 or depths[0] < max(depths) * 0.85 or not VCP_FIRST_MIN <= depths[0] <= VCP_FIRST_MAX:
-            continue
-        # 첫 조정이 (거의) 가장 깊고, 마지막 조정이 (거의) 가장 얕고, 중간에 다시 크게 넓어지면 안 된다
-        if depths[-1] > min(depths[:-1]) * VCP_LAST_TOL or depths[-1] > depths[0] * 0.75:
-            continue
-        if any(depths[i] > min(depths[:i]) * VCP_REEXPAND for i in range(1, len(depths))):
+        depths = [d for _, d, _ in cons]
+        if len(depths) < 2 or depths[0] > VCP_FIRST_MAX:
             continue
         fn["조정이 차례로 얕아짐"] += 1
-        tseq = [depths[0]]                                  # 차례로 얕아진 조정만 (T 수), 마지막 조정은 항상 포함
-        for x in depths[1:-1]:
-            if x < tseq[-1]:
-                tseq.append(x)
-        tseq.append(depths[-1])
+        tseq = depths
         last = depths[-1]
         if last < VCP_LAST_MIN or last > VCP_WATCH_LAST:
             continue
-        pivot = float(sw[-1][0])                            # 마지막 조정이 시작된 고점
+        pivot = float(cons[-1][2])                          # 마지막 수축이 시작된 고점
         to_pivot = (pivot / p - 1) * 100
         if to_pivot > VCP_PIVOT_BELOW or to_pivot < -VCP_PIVOT_ABOVE:
             continue
@@ -324,19 +347,19 @@ def build_vcp(adj_close: pd.DataFrame, value: pd.DataFrame, stocks: list[dict],
         ok_dry, ok_last = dry <= VCP_DRYUP, last <= VCP_LAST_MAX
         miss = [x for x, ok in (("거래대금", ok_dry), ("마지막 조정 폭", ok_last)) if not ok]
         # 질 등급 (1,554종목·10,965건 돌파 백테스트 결과 반영: 2~3단계 > 4단계 이상, 마지막 수축 얕을수록·베이스 길수록 승률↑)
-        nT, base_len = len(tseq), len(h_) - i0
+        nT = len(tseq)
         good = [x for x, ok in (("2~3단계", 2 <= nT <= 3), ("마지막 수축 6% 이하", last <= 6.0), ("베이스 8주 이상", base_len >= 40)) if ok]
         grade = "주의" if nT >= 4 else ("A" if len(good) == 3 else "B" if len(good) == 2 else "C")
         rows.append({"c": code, "n": r["n"], "m": r["m"], "s": r["s"], "p": p, "rs": r["rs"], "cap": r["cap"],
                      "tier": "확인" if not miss else "관찰", "miss": miss, "grade": grade, "good": good,
                      "depths": [round(float(x), 1) for x in tseq], "swings": len(depths),
-                     "base": len(h_) - i0, "dry": round((dry - 1) * 100, 1),
+                     "base": base_len, "dry": round((dry - 1) * 100, 1),
                      "pivot": pivot, "to_pivot": round(to_pivot, 2), "hi52": r["hi52"]})
     rows.sort(key=lambda x: (x["grade"] == "주의", x["tier"] != "확인", "ABC주의".find(x["grade"]), x["to_pivot"], -x["rs"]))
     fn["확인"] = sum(x["tier"] == "확인" for x in rows)
     return {"asof": adj_close.index[-1].strftime("%Y-%m-%d"), "rows": rows, "funnel": fn,
             "rules": {"rs_min": VCP_RS_MIN, "from_high": VCP_FROM_HIGH, "base_max": VCP_BASE_MAX, "swing": VCP_SWING,
-                      "first_min": VCP_FIRST_MIN, "first_max": VCP_FIRST_MAX, "base_min": VCP_BASE_MIN, "watch_dry": VCP_WATCH_DRY, "last_max": VCP_LAST_MAX, "watch_last": VCP_WATCH_LAST, "dryup": VCP_DRYUP,
+                      "start": VCP_START, "recover": VCP_RECOVER, "first_max": VCP_FIRST_MAX, "base_min": VCP_BASE_MIN, "watch_dry": VCP_WATCH_DRY, "last_max": VCP_LAST_MAX, "watch_last": VCP_WATCH_LAST, "dryup": VCP_DRYUP,
                       "pivot_below": VCP_PIVOT_BELOW, "pivot_above": VCP_PIVOT_ABOVE, "min_val20": min_val20}}
 
 

@@ -280,6 +280,13 @@ def build(signals, build_mod, strat=None, scorer=None) -> dict:
     if regime:
         write_json("us_regime.json", regime)
     write_json("us_vcp.json", vcp)
+    try:
+        import setups
+        su = setups.build(c, px["high"].reindex(columns=tick), px["low"].reindex(columns=tick), value, stocks, "US", 0)
+        if su:
+            write_json("us_setups.json", su)
+    except Exception as e:  # noqa: BLE001
+        log(f"미국 진입 자리 실패: {e}")
     if strat:
         strat("us_strategy.json", c, value, stocks, fin, 0, 0)
     try:

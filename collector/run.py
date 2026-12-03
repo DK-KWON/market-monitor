@@ -180,6 +180,15 @@ def run_daily(today: str):
                             high=None if panel["high"].empty else panel["high"].reindex(columns=keep) * fac,
                             low=None if panel["low"].empty else panel["low"].reindex(columns=keep) * fac, min_val20=MIN_VAL20)
     write_json("vcp.json", vcp)
+    try:
+        import setups
+        su = setups.build(clean["close"], None if panel["high"].empty else panel["high"].reindex(columns=keep) * fac,
+                          None if panel["low"].empty else panel["low"].reindex(columns=keep) * fac, clean["value"], stocks, "KR", MIN_VAL20)
+        if su:
+            write_json("setups.json", su)
+            log(f"진입 자리: 예상 진입 {len(su['anticip'])} · 눌림 반전 {len(su['pullback'])} · 초기 전환 {su['early_total']} · 과열 {su['heat_n']}")
+    except Exception as e:  # noqa: BLE001
+        log(f"진입 자리 실패: {e}")
     flow_per = {}
     try:
         if fl:
