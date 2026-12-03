@@ -88,6 +88,7 @@ async function fetchQuotes(env, codes = []) {
       chg: chgAbs === null ? null : Math.sign(pct || 0) * Math.abs(chgAbs), // 부호는 등락률 기준으로 통일
       chg_pct: pct,
       up: num(o.ascn_issu_cnt), down: num(o.down_issu_cnt),
+      open: num(o.bstp_nmix_oprc), high: num(o.bstp_nmix_hgpr), low: num(o.bstp_nmix_lwpr),
     });
   }
   // 사이트가 요청한 종목 (보고 있는 종목 + 관심·보유). KIS 초당 호출 제한 때문에 5개씩 나눠서

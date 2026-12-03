@@ -270,6 +270,20 @@ function liveAfterRoute() {
 }
 function paintAllLive() {
   document.querySelectorAll("[data-live]").forEach((el) => paintLive(el));
+  if (IDX_LIVE?.v?.isConnected) {
+    const q = (LIVE?.items || []).find((x) => x.kind === "index" && x.key === IDX_LIVE.key);
+    const day = q && isNum(q.value) && q.value > 0 ? liveDay(q) : null;
+    if (day) {
+      IDX_LIVE.api.live?.({ value: q.value, open: q.open, high: q.high, low: q.low }, day);
+      const ch = (q.value / IDX_LIVE.base - 1) * 100;
+      IDX_LIVE.v.textContent = fmt(q.value, 2);
+      IDX_LIVE.c.textContent = `${IDX_LIVE.span} ${pct(ch, 2)}`;
+      IDX_LIVE.c.className = `num ix-c ${sgn(ch)}`;
+      let t = IDX_LIVE.c.nextElementSibling;
+      if (!t?.classList.contains("ix-t")) { t = h("span", { class: "num ix-t", style: { fontSize: "15px", marginLeft: "8px" } }); IDX_LIVE.c.after(t); }
+      t.textContent = `오늘 ${pct(q.chg_pct, 2)}`; t.className = `num ix-t ${sgn(q.chg_pct)}`;
+    }
+  }
   document.querySelectorAll("[data-live-code]").forEach((el) => paintLiveStock(el));
 }
 function paintLiveStock(el) {
@@ -285,12 +299,8 @@ function paintLiveStock(el) {
   }
   c.className = `lc num ${sgn(q.chg_pct)}${el.dataset.fmt === "head" ? " chg" : ""}`;
   if (b) { b.hidden = !["open", "pre"].includes(LIVE.session); b.textContent = LIVE.session === "open" ? "실시간" : "장 시작 전"; }
-  // 차트 마지막 봉: 장중이거나, 장 마감 뒤 아직 오늘 데이터가 수집되기 전(평일 15:30~20:00)이면 오늘 봉으로 반영
-  if (el.dataset.fmt === "head" && stockChart?.live) {
-    const k = new Date(Date.now() + 9 * 3600e3), hm = k.getUTCHours() * 100 + k.getUTCMinutes(), wd = k.getUTCDay();
-    const ok = LIVE.session === "open" || (wd >= 1 && wd <= 5 && hm >= 1530 && hm < 2000 && q.open > 0);
-    if (ok) stockChart.live(q, k.toISOString().slice(0, 10));
-  }
+  // 차트 마지막 봉을 오늘 실시간 값으로
+  if (el.dataset.fmt === "head" && stockChart?.live) { const day = liveDay(q); if (day) stockChart.live(q, day); }
 }
 function paintLive(el) {
   const q = (LIVE?.items || []).find((x) => x.name === el.dataset.live || x.key === el.dataset.live);
@@ -404,12 +414,26 @@ function indexPanel(v, index, { key, src, scale, unit, volLabel }) {
   v.append(h("section", { class: "card" },
     h("div", { class: "ixhead" },
       h("div", {}, h("div", { class: "tabs" }, names.map((x) => h("button", { class: x === pick ? "on" : null, onclick: () => { UI.set(`${key}.ix`, x); route(); } }, x))),
-        h("div", { style: { marginTop: "6px" } }, h("b", { class: "big num" }, fmt(last, 2)), " ", h("span", { class: `num ${sgn(ch)}`, style: { fontSize: "15px" } }, `${span} ${pct(ch, 2)}`))),
+        h("div", { style: { marginTop: "6px" } }, h("b", { class: "big num ix-v" }, fmt(last, 2)), " ", h("span", { class: `num ix-c ${sgn(ch)}`, style: { fontSize: "15px" } }, `${span} ${pct(ch, 2)}`))),
       h("span", { class: "grow" }),
       seg(Object.keys(SPAN_DAYS), span, (p) => { UI.set(`${key}.span`, p); route(); }),
       h("details", { class: "opts" }, h("summary", {}, "이동평균"), h("div", { style: { marginTop: "8px" } }, maChips()))),
     legend, el, h("div", { class: "lbl", style: { textAlign: "right", marginTop: "4px" } }, src)));
-  requestAnimationFrame(() => lwCharts.push(window.StockChart.mount(el, legend, toBars(s, scale), { days: n, unit, digits: 2, volLabel })));
+  const card_ = v.lastElementChild;
+  requestAnimationFrame(() => {
+    const api = window.StockChart.mount(el, legend, toBars(s, scale), { days: n, unit, digits: 2, volLabel });
+    lwCharts.push(api);
+    // 실시간 지수(국내만: 워커가 KOSPI·KOSDAQ 을 줌)
+    IDX_LIVE = { key: pick, api, base: s.v[i0], span, v: card_.querySelector(".ix-v"), c: card_.querySelector(".ix-c") };
+    paintAllLive();
+  });
+}
+let IDX_LIVE = null;
+/** 지금 장중인지, 또는 장 마감 뒤 오늘 데이터 수집 전(평일 15:30~20:00)인지 → 오늘 봉을 실시간 값으로 그려도 되는 때 */
+function liveDay(q) {
+  const k = new Date(Date.now() + 9 * 3600e3), hm = k.getUTCHours() * 100 + k.getUTCMinutes(), wd = k.getUTCDay();
+  const ok = LIVE?.session === "open" || (wd >= 1 && wd <= 5 && hm >= 1530 && hm < 2000 && q.open > 0);
+  return ok ? k.toISOString().slice(0, 10) : null;
 }
 /** 시장 체력 카드: 반원 게이지 + 구성 요소 */
 function healthCard(rg, universe) {

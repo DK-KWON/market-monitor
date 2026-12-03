@@ -86,7 +86,7 @@
       const chg = i > 0 ? (b.close / bars[i - 1].close - 1) * 100 : null;
       legendEl.innerHTML = `<span>${b.time}</span><span>시 ${nf(b.open)}</span><span>고 ${nf(b.high)}</span><span>저 ${nf(b.low)}</span>` +
         `<span>종 <b>${nf(b.close)}</b></span>` + (chg == null ? "" : `<span class="${chg > 0 ? "up" : chg < 0 ? "down" : ""}">${chg > 0 ? "+" : ""}${chg.toFixed(2)}%</span>`) +
-        (data.a ? `<span>${opts.volLabel || "거래대금"} ${Math.round(data.a[i] || 0).toLocaleString("ko-KR")}${opts.unit || "억"}</span>` : "") +
+        (data.a ? `<span>${opts.volLabel || "거래대금"} ${data.a[i] == null ? "–" : Math.round(data.a[i]).toLocaleString("ko-KR") + (opts.unit || "억")}</span>` : "") +
         Object.keys(maSeries).sort((a, b) => a - b).map((p) => `<span style="color:${MA_COLOR[p]}">MA${p}</span>`).join("");
     }
     chart.subscribeCrosshairMove((p) => legend(p && p.time ? indexOf[p.time] : null));
@@ -100,7 +100,7 @@
       const o = q.open > 0 ? q.open : q.value, hi = Math.max(q.high || 0, o, q.value), lo = Math.min(q.low > 0 ? q.low : q.value, o, q.value);
       const bar = { time: day, open: o, high: hi, low: lo, close: q.value };
       if (last && last.time === day) { bars[bars.length - 1] = bar; data.c[data.c.length - 1] = q.value; }
-      else { bars.push(bar); data.d.push(day); data.c.push(q.value); if (data.a) data.a.push(0); indexOf[day] = bars.length - 1; }
+      else { bars.push(bar); data.d.push(day); data.c.push(q.value); if (data.a) data.a.push(null); indexOf[day] = bars.length - 1; }
       n = bars.length;
       main.update({ ...bar });
       if (data.a && q.tval > 0) { data.a[n - 1] = q.tval / 1e8; volSeries?.update({ time: day, value: data.a[n - 1], color: (bar.close >= bar.open ? up : down) + "66" }); }
