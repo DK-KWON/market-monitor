@@ -169,6 +169,14 @@ def run_daily(today: str):
         sector["rotation"] = rotation.kr(clean["close"], clean["mcap"], sectors.get("map", {}))
     except Exception as e:  # noqa: BLE001
         log(f"업종 순환 실패: {e}")
+    rot_per = {}
+    try:
+        lv, bench = rotation._kr_levels(clean["close"], clean["mcap"], sectors.get("map", {}))
+        rot_page, rot_per = rotation.members(clean["close"], bench, lv, sectors.get("map", {}), {r["c"]: r.get("cap") for r in stocks},
+                                             {r["c"]: r["n"] for r in stocks}, [r["c"] for r in stocks])
+        write_json("rotation_stocks.json", rot_page)
+    except Exception as e:  # noqa: BLE001
+        log(f"종목 순환 실패: {e}")
     write_json("stocks.json", {"asof": asof, "rows": stocks})
     write_json("sector.json", sector)
     write_json("market.json", market)
@@ -217,6 +225,8 @@ def run_daily(today: str):
             row["flow"] = flow_per[code]
         if code in short_per:
             row["short"] = short_per[code]
+        if code in rot_per:
+            row["rrg"] = rot_per[code]
     try:
         prof = profiles.kr_profiles([r["c"] for r in stocks])
         reps = read_json("_profile_kr_reports.json", {})

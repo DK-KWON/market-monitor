@@ -52,8 +52,8 @@ def _rrg(levels: pd.DataFrame, bench: pd.Series) -> dict:
     return {"asof": wk.index[-1].strftime("%Y-%m-%d"), "rows": out}
 
 
-def kr(close: pd.DataFrame, mcap: pd.DataFrame, sector_map: dict[str, str], days: int = 260) -> dict:
-    """close: 수정주가(보통주), mcap: 시가총액. 업종별 시총가중 일간 수익률로 지수를 만든다."""
+def _kr_levels(close: pd.DataFrame, mcap: pd.DataFrame, sector_map: dict[str, str], days: int = 260):
+    """업종별 시총가중 지수와 시장 지수 (일간)."""
     close = close.iloc[-(days + 1):]
     mcap = mcap.reindex(index=close.index, columns=close.columns)
     ret = close.pct_change(fill_method=None).clip(-0.3, 0.3)
@@ -69,7 +69,42 @@ def kr(close: pd.DataFrame, mcap: pd.DataFrame, sector_map: dict[str, str], days
     levels = pd.DataFrame(lv).iloc[1:]
     rm = (ret * w).sum(axis=1) / w.where(ret.notna()).sum(axis=1)
     bench = (1 + rm.fillna(0)).cumprod().iloc[1:]
+    return levels, bench
+
+
+def kr(close: pd.DataFrame, mcap: pd.DataFrame, sector_map: dict[str, str], days: int = 260) -> dict:
+    """close: 수정주가(보통주), mcap: 시가총액. 업종별 시총가중 일간 수익률로 지수를 만든다."""
+    levels, bench = _kr_levels(close, mcap, sector_map, days)
     return _rrg(levels, bench)
+
+
+def members(close: pd.DataFrame, bench: pd.Series, sector_levels: pd.DataFrame, sector_map: dict[str, str],
+            caps: dict[str, float], names: dict[str, str], codes: list[str], top: int = 15) -> tuple[dict, dict]:
+    """종목 순환 지도.
+    - 업종 화면용: 업종마다 시총 상위 top 종목을 업종 지수 대비 / 시장 대비로 (같은 업종끼리 축 맞춤)
+    - 종목 페이지용: 모든 대상 종목의 {mkt: 시장 대비, sec: 업종 대비}
+    돌려주는 값: (업종 화면 JSON, {종목코드: 종목 행에 붙일 dict})"""
+    c = close.reindex(columns=[x for x in codes if x in close.columns]).iloc[-len(sector_levels) - 1:]
+    c = c.loc[:, c.iloc[-60:].notna().all() & c.iloc[0:1].notna().all()]
+    sec = pd.Series(sector_map).reindex(c.columns)
+    per: dict[str, dict] = {}
+    page: dict[str, dict] = {}
+    slim = lambda r: {k: r[k] for k in ("tail", "quad", "heading", "r4w")}
+    mk = {r["name"]: r for r in _rrg(c, bench)["rows"]}
+    for code, r in mk.items():
+        per.setdefault(code, {})["mkt"] = slim(r)
+    for name in sector_levels.columns:
+        cols = list(sec.index[sec == name])
+        if len(cols) < 3:
+            continue
+        sr = {r["name"]: r for r in _rrg(c[cols], sector_levels[name])["rows"]}
+        for code, r in sr.items():
+            per.setdefault(code, {})["sec"] = slim(r)
+            per[code]["sname"] = name
+        topc = sorted(cols, key=lambda x: -(caps.get(x) or 0))[:top]
+        page[name] = {"sec": [{**sr[x], "name": names.get(x, x), "c": x} for x in topc if x in sr],
+                      "mkt": [{**mk[x], "name": names.get(x, x), "c": x} for x in topc if x in mk]}
+    return {"asof": c.index[-1].strftime("%Y-%m-%d"), "top": top, "sectors": page}, per
 
 
 def us(close: pd.DataFrame, etfs: dict[str, str], bench: str = "SPY") -> dict:

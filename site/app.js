@@ -611,6 +611,15 @@ async function renderUS(v, params) {
     const t = card("섹터 ETF 표");
     t.body.append(table(m.sectors || [], [{ k: "name", t: "섹터", l: true }, { k: "t", t: "ETF", l: true }, ...periods.map((x) => pctCol(x, x))], { sortKey: p }));
     if (m.rotation?.rows?.length) v.append(h("div", { class: "grid", style: { marginBottom: "16px" } }, rotationCard(m.rotation, "us")));
+    const rs = await get("us_rotation_stocks.json");
+    const names = Object.keys(rs?.sectors || {});
+    if (names.length) {
+      const cur = names.includes(UI.get("us.rrgs")) ? UI.get("us.rrgs") : names[0];
+      const slot = h("div", { class: "grid", style: { marginBottom: "16px" } });
+      v.append(h("div", { class: "filters", style: { margin: "4px 0 10px" } }, h("span", { class: "lbl", style: { marginRight: "8px" } }, "종목 순환 지도 업종"),
+        seg(names, cur, (x) => { UI.set("us.rrgs", x); route(); })), slot);
+      memberRotationCard("us", cur).then((el) => slot.replaceChildren(el || ""));
+    }
     return v.append(h("div", { class: "grid g2" }, k.el, t.el));
   }
   if (tab === "실적 일정") return renderEarnings(v, m);
@@ -648,7 +657,9 @@ function renderSector(v, sec, want = null) {
   requestAnimationFrame(() => barChart(el, sec.rows.filter((r) => isNum(r[p])).map((r) => ({ name: r.name, v: r[p] }))));
   const members = card("구성 종목", " ");
   g.append(members.el);
+  const rotSlot = h("div", { class: "grid", style: { marginTop: "16px" } });
   const pick = async (name) => {
+    memberRotationCard("kr", name).then((el) => rotSlot.replaceChildren(el || ""));
     const st = await get("stocks.json");
     members.el.querySelector(".sub").textContent = name;
     members.body.replaceChildren(table((st?.rows || []).filter((r) => r.s === name), [nameCol, { k: "cap", t: "시총", f: (r) => eok(r.cap) },
@@ -660,7 +671,7 @@ function renderSector(v, sec, want = null) {
   t.body.append(table(sec.rows, [{ k: "name", t: "섹터", l: true }, { k: "n", t: "종목수" }, { k: "cap", t: "시총", f: (r) => eok(r.cap) },
     ...periods.map((x) => pctCol(x, x, caps[x] || 10)), { k: "up_ratio", t: "1일 상승비율", f: (r) => `${fmt(r.up_ratio)}%` }],
   { sortKey: p, onRow: (r) => pick(r.name) }));
-  v.append(g, h("div", { class: "grid" }, t.el));
+  v.append(g, h("div", { class: "grid" }, t.el), rotSlot);
   if (want && sec.rows.some((r) => r.name === want)) pick(want);
   else if (sec.rows[0]) pick([...sec.rows].sort((a, b) => (b[p] ?? -1e9) - (a[p] ?? -1e9))[0].name);
 }
@@ -922,19 +933,27 @@ async function backtestBody(v, us_) {
 /* ───────── 업종 순환 지도 (RRG) ───────── */
 const QUADS = { 선도: ["--q1", "시장보다 강하고 더 강해지는 중"], 약화: ["--q2", "아직 강하지만 힘이 빠지는 중"],
   후퇴: ["--q3", "시장보다 약하고 더 약해지는 중"], 개선: ["--q4", "아직 약하지만 힘이 붙는 중"] };
-function rotationCard(rot, market = "kr") {
-  const k = card("업종 순환 지도", `상대강도 · 주간 · 꼬리 ${rot.rows[0]?.tail.length || 8}주 · 기준일 ${rot.asof}`);
-  const el = h("div", { class: "chart rrg", style: { height: "460px" } });
+/** 순환 지도(RRG). opts: title·sub·hint·head(카드 위 컨트롤)·what(표 첫 열 이름)·focus(강조할 종목 코드)·vs(기준 이름) */
+function rotationCard(rot, market = "kr", opts = {}) {
+  const vs = opts.vs || "시장";
+  const k = card(opts.title || "업종 순환 지도", opts.sub || `상대강도 · 주간 · 꼬리 ${rot.rows[0]?.tail.length || 8}주 · 기준일 ${rot.asof}`);
+  const el = h("div", { class: "chart rrg", style: { height: `${opts.height || 460}px` } });
   const legend = h("div", { class: "rrg-legend" }, Object.entries(QUADS).map(([q, [v, d]]) =>
-    h("span", {}, h("i", { style: { background: `var(${v})` } }), h("b", {}, q), ` ${d}`)));
-  k.body.append(legend, el,
-    h("p", { class: "hint" }, "가로 = 시장 대비 상대강도(100 오른쪽이 시장보다 강함), 세로 = 그 강도가 좋아지는 속도(100 위가 강해지는 중). 업종은 보통 개선 → 선도 → 약화 → 후퇴 순서로 시계 방향을 따라 돌아요. 점 = 이번 주, 선 = 지난 주들."));
+    h("span", {}, h("i", { style: { background: `var(${v})` } }), h("b", {}, q), ` ${d.replace("시장", vs)}`)));
+  k.body.append(opts.head || "", legend, el,
+    h("p", { class: "hint" }, opts.hint || "가로 = 시장 대비 상대강도(100 오른쪽이 시장보다 강함), 세로 = 그 강도가 좋아지는 속도(100 위가 강해지는 중). 업종은 보통 개선 → 선도 → 약화 → 후퇴 순서로 시계 방향을 따라 돌아요. 점 = 이번 주, 선 = 지난 주들."));
+  const isFocus = (r) => opts.focus && r.c === opts.focus;
+  const dim = (r) => (opts.focus && !isFocus(r) ? 0.28 : 1);
   requestAnimationFrame(() => {
     const o = baseOpt();
     const all = rot.rows.flatMap((r) => r.tail);
     const xs = all.map((p) => p[0]), ys = all.map((p) => p[1]);
     const pad = (a) => Math.max(...a.map((x) => Math.abs(x - 100))) * 1.12 + 0.5;
-    const rx = pad(xs), ry = pad(ys);
+    // 종목 지도: 튀는 꼬리 하나가 축을 늘리지 않게 → 지금 점 전부 + 꼬리의 85%만 담고 나머지 꼬리는 잘라 그림
+    const q85 = (a) => { const d = a.map((x) => Math.abs(x - 100)).sort((p, q) => p - q); return d[Math.floor(d.length * 0.85)] || 0; };
+    const robust = (a, now) => Math.max(pad(now), q85(a) * 1.12 + 0.5);
+    const rx = opts.robust ? robust(xs, rot.rows.map((r) => r.tail.at(-1)[0])) : pad(xs);
+    const ry = opts.robust ? robust(ys, rot.rows.map((r) => r.tail.at(-1)[1])) : pad(ys);
     const col = (q) => css(QUADS[q][0]);
     const SHORT = { 커뮤니케이션서비스: "커뮤니케이션", 경기관련소비재: "경기소비재" };
     const narrow = el.clientWidth < 600;
@@ -943,13 +962,13 @@ function rotationCard(rot, market = "kr") {
     heads.forEach((a, i) => { for (const b of heads.slice(0, i)) if (b.pos === "right" && Math.abs(a.x - b.x) < rx * (narrow ? 0.5 : 0.25) && Math.abs(a.y - b.y) < ry * (narrow ? 0.12 : 0.08)) { a.pos = a.pos === "right" ? "left" : "bottom"; } });
     const posOf = Object.fromEntries(heads.map((x) => [x.r.name, x.pos]));
     const series = rot.rows.map((r) => {
-      const c = col(r.quad);
-      return { type: "line", data: r.tail.slice(0, -1).concat([r.tail.at(-1)]).map((p) => [p[0], p[1]]), showSymbol: true, symbolSize: 4,
-        lineStyle: { width: 1.5, color: c, opacity: 0.55 }, itemStyle: { color: c, opacity: 0.55 }, silent: true, z: 2 };
+      const c = col(r.quad), f = isFocus(r);
+      return { type: "line", data: r.tail.slice(0, -1).concat([r.tail.at(-1)]).map((p) => [p[0], p[1]]), showSymbol: true, symbolSize: f ? 6 : 4,
+        lineStyle: { width: f ? 2.5 : 1.5, color: c, opacity: 0.55 * dim(r) }, itemStyle: { color: c, opacity: 0.55 * dim(r) }, silent: true, z: f ? 3 : 2 };
     });
-    series.push({ type: "scatter", name: "now", z: 4, symbolSize: 13,
-      data: rot.rows.map((r) => ({ value: r.tail.at(-1), name: r.name, itemStyle: { color: col(r.quad), borderColor: css("--surface"), borderWidth: 2 },
-        label: { position: posOf[r.name] } })),
+    series.push({ type: "scatter", name: "now", z: 4, symbolSize: (v, p) => (isFocus(rot.rows[p.dataIndex]) ? 17 : 13),
+      data: rot.rows.map((r) => ({ value: r.tail.at(-1), name: r.name, itemStyle: { color: col(r.quad), opacity: dim(r), borderColor: isFocus(r) ? css("--text") : css("--surface"), borderWidth: 2 },
+        label: { position: posOf[r.name], opacity: dim(r) < 1 ? 0.6 : 1, fontWeight: isFocus(r) ? 800 : 600 } })),
       label: { show: true, formatter: (p) => SHORT[p.name] || p.name, position: "right", distance: 6, color: css("--text"), fontSize: narrow ? 11 : 12, fontWeight: 600 },
       labelLayout: { hideOverlap: true } });
     const area = (q, x0, x1, y0, y1) => [{ xAxis: x0, yAxis: y0, itemStyle: { color: css(QUADS[q][0]), opacity: 0.06 }, label: { show: true, position: q === "선도" || q === "약화" ? "insideTopRight" : "insideTopLeft", color: css("--text-3"), fontSize: 12, fontWeight: 700, formatter: q } }, { xAxis: x1, yAxis: y1 }];
@@ -961,7 +980,7 @@ function rotationCard(rot, market = "kr") {
       tooltip: { ...o.tooltip, trigger: "item", axisPointer: undefined, formatter: (p) => {
         const r = rot.rows.find((x) => x.name === p.name); if (!r) return "";
         const [x, y, d] = r.tail[r.tail.length - 1];
-        return `<b>${r.name}</b> · ${r.quad}<br>상대강도 ${fmt(x, 1)} · 속도 ${fmt(y, 1)}<br>4주 수익률 ${pct(r.r4w, 1)} · ${d}`; } },
+        return `<b>${r.name}</b> · ${r.quad}<br>${vs} 대비 상대강도 ${fmt(x, 1)} · 속도 ${fmt(y, 1)}<br>4주 수익률 ${pct(r.r4w, 1)} · ${d}`; } },
       xAxis: { ...o.xAxis, type: "value", min: +(100 - rx).toFixed(1), max: +(100 + rx).toFixed(1), name: "상대강도 →", nameLocation: "end", nameGap: -60, nameTextStyle: { color: css("--text-3"), fontSize: 11, padding: [28, 0, 0, 0] }, splitLine: { show: false }, axisLabel: { ...o.xAxis.axisLabel, formatter: (x) => fmt(x, 0) } },
       yAxis: { ...o.yAxis, type: "value", min: +(100 - ry).toFixed(1), max: +(100 + ry).toFixed(1), splitLine: { show: false }, axisLabel: { ...o.yAxis.axisLabel, formatter: (x) => fmt(x, 0) } },
       series });
@@ -970,12 +989,36 @@ function rotationCard(rot, market = "kr") {
   const arrow = (deg) => h("span", { class: "rrg-arrow", style: { transform: `rotate(${-deg}deg)` }, "aria-hidden": "true" }, "→");
   const rows = [...rot.rows].sort((a, b) => order[a.quad] - order[b.quad] || b.tail.at(-1)[0] - a.tail.at(-1)[0]);
   k.body.append(table(rows, [
-    { k: "name", t: "업종", l: true, f: (r) => (market === "kr" ? h("a", { href: `#kr?t=섹터&s=${encodeURIComponent(r.name)}` }, r.name) : r.name) },
+    { k: "name", t: opts.what || "업종", l: true, f: (r) => (r.c ? h("a", { href: `#stock?c=${r.c}`, style: isFocus(r) ? { fontWeight: 800 } : null }, r.name) : market === "kr" ? h("a", { href: `#kr?t=섹터&s=${encodeURIComponent(r.name)}` }, r.name) : r.name) },
     { k: "quad", t: "위치", l: true, f: (r) => h("span", { class: "rrg-q" }, h("i", { style: { background: `var(${QUADS[r.quad][0]})` } }), r.quad) },
     { k: "heading", t: "방향", f: (r) => arrow(r.heading) },
     { k: "x", t: "상대강도", f: (r) => fmt(r.tail.at(-1)[0], 1) }, { k: "y", t: "속도", f: (r) => fmt(r.tail.at(-1)[1], 1) },
     pctCol("r4w", "4주 수익률")], { sortKey: null }));
   return k.el;
+}
+
+/** 종목 순환 지도: 한 업종의 시총 상위 종목을 업종 대비 / 시장 대비로. focus = 강조할 종목(종목 페이지) */
+async function memberRotationCard(market, sname, focus = null, own = null) {
+  const d = await get(market === "us" ? "us_rotation_stocks.json" : "rotation_stocks.json");
+  const g = d?.sectors?.[sname];
+  if (!g && !own) return null;
+  const mode = UI.get("rrg.vs", "업종");
+  const key = mode === "업종" ? "sec" : "mkt";
+  let rows = [...(g?.[key] || [])];
+  if (focus && own?.[key] && !rows.some((r) => r.c === focus)) rows.push({ ...own[key], name: own.name, c: focus });   // 시총 상위 밖이면 추가
+  if (!rows.length) return null;
+  const vs = mode === "업종" ? `${sname} 업종` : market === "us" ? "S&P 500" : "시장";
+  const wrap = h("div");
+  const draw = () => wrap.replaceChildren(rotationCard({ asof: d?.asof || "", rows }, market, {
+    title: focus ? "순환 지도 위치" : `종목 순환 지도 · ${sname}`, vs, what: "종목", focus, height: 440, robust: true,
+    sub: `${vs} 대비 · 주간 · 꼬리 ${rows[0].tail.length}주 · 시총 상위 ${d?.top || 15}종목${d?.asof ? ` · 기준일 ${d.asof}` : ""}`,
+    head: h("div", { style: { marginBottom: "10px" } }, seg(["업종", "시장"], mode, (x) => { UI.set("rrg.vs", x); memberRotationCard(market, sname, focus, own).then((el) => el && wrap.replaceWith(el)); })),
+    hint: `${mode === "업종" ? `가로 = ${sname} 업종 지수 대비 상대강도(100 오른쪽이 업종 안에서 앞서는 종목)` : `가로 = ${vs} 대비 상대강도`}, 세로 = 그 강도가 좋아지는 속도. ` +
+      `종목은 업종보다 빨리 돌고 사분면을 건너뛰기도 해요. 업종 대비로는 '이 업종에서 지금 누가 주도주인가', 시장 대비로는 '이 종목이 시장 전체에서 강한가'를 봐요.` +
+      (focus ? " 굵은 테두리 점이 이 종목이에요." : ""),
+  }));
+  draw();
+  return wrap;
 }
 
 /* ───────── 수급 (외국인·기관 순매수) ───────── */
@@ -1126,6 +1169,7 @@ function joinBars(arch, recent) {
   out.flow = recent.flow;
   out.short = recent.short;
   out.profile = recent.profile;
+  out.rrg = recent.rrg;
   return out;
 }
 async function loadBars(code) {
@@ -1246,6 +1290,11 @@ async function stockChartTab(v, r, data) {
       stat("1년 수익률", pct(r.r1y, 1))));
   v.append(h("div", { class: "two" }, chartCard, aside));
   stageCard(r, data).then((el) => aside.insertBefore(el, aside.children[1] || null)).catch(() => {});
+  if (data.rrg?.sname || data.rrg?.mkt) {
+    const slot = h("div", { class: "grid", style: { marginTop: "16px" } });
+    v.append(slot);
+    memberRotationCard(isUS(r) ? "us" : "kr", data.rrg.sname || r.s, r.c, { ...data.rrg, name: r.n }).then((el) => el && slot.replaceChildren(el)).catch(() => {});
+  }
   if (data.flow?.d?.length) v.append(flowCard(data.flow));
   if (data.short?.d?.length) v.append(shortCard(data.short));
 }

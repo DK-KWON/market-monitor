@@ -275,6 +275,15 @@ def build(signals, build_mod, strat=None, scorer=None) -> dict:
     except Exception as e:  # noqa: BLE001
         log(f"미국 업종 순환 실패: {e}")
         rot = {}
+    rot_per = {}
+    try:
+        etf = close[[t for t in SECTOR_ETF if t in close.columns]].ffill().iloc[-261:].rename(columns=SECTOR_ETF)
+        bench = close["SPY"].ffill().reindex(etf.index)
+        rot_page, rot_per = rotation.members(c.reindex(etf.index), bench, etf, {r["c"]: r.get("s") for r in stocks},
+                                             {r["c"]: r.get("cap") for r in stocks}, {r["c"]: r["n"] for r in stocks}, [r["c"] for r in stocks])
+        write_json("us_rotation_stocks.json", rot_page)
+    except Exception as e:  # noqa: BLE001
+        log(f"미국 종목 순환 실패: {e}")
     write_json("us_market.json", {"asof": asof, "index": idx, "sectors": sectors, "periods": list(build_mod.PERIODS), "rotation": rot})
     write_json("us_stocks.json", {"asof": asof, "rows": stocks})
     if regime:
@@ -300,6 +309,9 @@ def build(signals, build_mod, strat=None, scorer=None) -> dict:
     panel = {"close": c, "open": px["open"].reindex(columns=tick), "high": px["high"].reindex(columns=tick),
              "low": px["low"].reindex(columns=tick), "value": value, "mcap": mcap}
     charts = signals.build_charts(panel, c, tick)
+    for t, row in charts.items():
+        if t in rot_per:
+            row["rrg"] = rot_per[t]
     arch = signals.build_charts(panel, c, tick, part="arch")
     for row in list(charts.values()) + list(arch.values()):
         if row.get("a"):
