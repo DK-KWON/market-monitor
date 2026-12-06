@@ -455,3 +455,16 @@ a.chk-row:hover { text-decoration: none; }
 .plan-read dd { margin: 0; white-space: pre-wrap; }
 .lbl.why { display: inline-block; min-width: 220px; max-width: 420px; white-space: normal; line-height: 1.45; }
 @media (max-width: 640px) { .plan-read dl { grid-template-columns: 1fr; } .lbl.why { min-width: 180px; } }
+
+/* 종목 페이지: 차트 아래 넓은 칸 */
+.col-stack { display: grid; gap: 16px; align-content: start; min-width: 0; }
+.stage-card.wide .stage-steps { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.stage-card.wide .stage-steps .st-h { flex-direction: column; gap: 2px; }
+.stage-card.wide .heat-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 20px; }
+@media (max-width: 900px) {
+  .stage-card.wide .stage-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 560px) {
+  .stage-card.wide .stage-steps, .stage-card.wide .heat-list { grid-template-columns: 1fr; }
+}
+@media (min-width: 901px) { .aside-sticky { position: sticky; top: 76px; } }

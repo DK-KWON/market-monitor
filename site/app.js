@@ -1277,7 +1277,7 @@ async function stockChartTab(v, r, data) {
   const ICON = { ok: ["var(--ok)", "M5 12l5 5 9-10", "충족"], no: ["var(--warn)", "M6 6l12 12M18 6L6 18", "미충족"], mid: ["var(--text-3)", "M5 12h14", "보통"] };
   const icon = (s) => { const [col, d, lab] = ICON[s]; const g = svgEl("svg", { width: 20, height: 20, viewBox: "0 0 24 24", fill: "none", stroke: col, "stroke-width": 2.4, "stroke-linecap": "round", role: "img", "aria-label": lab }); g.append(svgEl("path", { d })); return g; };
   const stat = (l, val) => h("div", { class: "stat" }, h("span", {}, l), h("b", { class: "num" }, val));
-  const aside = h("aside", { class: "stack" },
+  const aside = h("aside", { class: "stack aside-sticky" },
     h("section", { class: "card" },
       h("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "center" } }, h("b", { style: { fontSize: "16px" } }, "매수 전 체크리스트"), h("span", { class: `pill ${verdict[0]}` }, verdict[1])),
       h("p", { class: "lbl", style: { margin: "6px 0 4px" } }, `5개 중 ${okN}개 충족 · 미너비니·오닐 기준을 단순화`),
@@ -1288,8 +1288,9 @@ async function stockChartTab(v, r, data) {
       stat("배당수익률", isNum(r.div) ? `${fmt(r.div, 2)}%` : "–"),
       stat("20일 평균 거래대금", capFmt(r, "val20")),
       stat("1년 수익률", pct(r.r1y, 1))));
-  v.append(h("div", { class: "two" }, chartCard, aside));
-  stageCard(r, data).then((el) => aside.insertBefore(el, aside.children[1] || null)).catch(() => {});
+  const left = h("div", { class: "col-stack" }, chartCard);
+  v.append(h("div", { class: "two" }, left, aside));
+  stageCard(r, data).then((el) => { el.classList.add("wide"); left.append(el); }).catch(() => {});   // 차트 아래 넓은 칸에 (오른쪽 칸이 너무 길어지지 않게)
   if (data.rrg?.sname || data.rrg?.mkt) {
     const slot = h("div", { class: "grid", style: { marginTop: "16px" } });
     v.append(slot);
@@ -1755,7 +1756,7 @@ async function stageCard(r, data) {
     const n = hs.filter((x) => x[1]).length;
     k.append(h("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: "16px" } }, h("b", { style: { fontSize: "15px" } }, "과열 점검"),
       h("span", { class: `pill ${n ? "off" : "good"}` }, n ? `${n}개 해당` : "과열 없음")),
-    h("ul", { class: "checklist" }, hs.map(([t, on, d]) => h("li", {}, h("span", { class: `pill ${on ? "off" : ""}`, style: { minWidth: "44px", textAlign: "center", alignSelf: "flex-start" } }, on ? "경고" : "없음"),
+    h("ul", { class: "checklist heat-list" }, hs.map(([t, on, d]) => h("li", {}, h("span", { class: `pill ${on ? "off" : ""}`, style: { minWidth: "44px", textAlign: "center", alignSelf: "flex-start" } }, on ? "경고" : "없음"),
       h("div", {}, h("b", {}, t), h("div", { class: "lbl", style: { marginTop: "2px" } }, d))))),
     h("p", { class: "lbl", style: { margin: "6px 0 0" } }, "한국에서는 거래량이 터지거나 이미 많이 오른 종목의 다음 60일 성과가 가장 나빴어요(상승일 거래 쏠림 상위 20%: 60일 뒤 평균 −4.5%). 미국과 반대라 한국에만 표시해요."));
   }
