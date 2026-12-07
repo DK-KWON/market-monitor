@@ -285,6 +285,15 @@ def build(signals, build_mod, strat=None, scorer=None) -> dict:
     except Exception as e:  # noqa: BLE001
         log(f"미국 종목 순환 실패: {e}")
     write_json("us_market.json", {"asof": asof, "index": idx, "sectors": sectors, "periods": list(build_mod.PERIODS), "rotation": rot})
+    try:
+        import detect
+        sg, lv = detect.build(c, px["high"].reindex(columns=tick), px["low"].reindex(columns=tick), stocks, "US", 0)
+        for r in stocks:
+            if r["c"] in lv:
+                r.update(lv[r["c"]])
+        write_json("us_signals.json", sg)
+    except Exception as e:  # noqa: BLE001
+        log(f"미국 기술 신호 실패: {e}")
     write_json("us_stocks.json", {"asof": asof, "rows": stocks})
     if regime:
         write_json("us_regime.json", regime)

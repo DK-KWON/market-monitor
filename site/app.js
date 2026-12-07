@@ -156,8 +156,8 @@ function card(title, sub = "", src = "") {
   const el = h("div", { class: "card" }, h("div", { class: "card-h" }, h("b", {}, title), sub && h("span", { class: "sub" }, sub), src && h("span", { class: "src" }, src)), body);
   return { el, body };
 }
-function seg(options, value, onChange) {
-  return h("div", { class: "seg" }, options.map((o) => h("button", { class: o === value ? "on" : null, onclick: () => onChange(o) }, o)));
+function seg(options, value, onChange, label = (o) => o) {
+  return h("div", { class: "seg" }, options.map((o) => h("button", { class: o === value ? "on" : null, onclick: () => onChange(o) }, label(o))));
 }
 /** 정렬 가능한 표. cols: [{k, t, l?, f?(row)→Node|string, bg?(row)}] */
 function table(rows, cols, { sortKey = null, desc = true, limit = 300, onRow = null } = {}) {
@@ -285,6 +285,7 @@ function paintAllLive() {
     }
   }
   document.querySelectorAll("[data-live-code]").forEach((el) => paintLiveStock(el));
+  refreshDetector();
 }
 function paintLiveStock(el) {
   const q = (LIVE?.items || []).find((x) => x.kind === "stock" && x.key === el.dataset.liveCode);
@@ -514,7 +515,7 @@ async function rail() {
   const { by } = await allStocks();
   const tab = UI.get("rail.t", "관심");
   const el = h("aside", { class: "rail", "aria-label": "시황 · 관심 종목" });
-  el.append(await routineCard());
+  el.append(await routineCard(), await signalDetector());
   const jr = LS.get("dk.journal", []).filter((t) => t.status === "open");
   const list = tab === "보유" ? jr.map((t) => t.c) : watchList();
   const rows = list.map((c) => by[c]).filter(Boolean);
@@ -527,23 +528,13 @@ async function rail() {
       : h("p", { class: "hint" }, tab === "보유" ? "종목 페이지의 '매수 계산'에서 일지에 추가하면 여기에 보여요." : "종목 페이지에서 ☆ 관심을 누르면 여기에 모여요.")));
   const me = await myFeedSection();
   if (me) el.append(me);
-  if (jr.length) {
-    el.append(h("section", { class: "card" }, h("h2", { style: { marginBottom: "6px" } }, "보유 종목 점검"),
-      jr.slice(0, 6).map((t) => {
-        const p = by[t.c]?.p, to = isNum(p) ? (t.stop / p - 1) * 100 : null;
-        return h("div", { class: "chk-row" }, h("span", {}, t.n),
-          !isNum(to) ? h("span", { class: "lbl" }, "–") : to >= 0 ? h("b", { class: "warn" }, "손절선 이탈")
-            : to > -3 ? h("b", { class: "warn" }, `손절선 ${fmt(-to, 1)}% 앞`) : h("span", { class: "lbl num" }, `손절까지 ${fmt(to, 1)}%`));
-      }),
-      h("a", { href: "#journal", style: { fontSize: "13px" } }, "매매 일지 열기 →")));
-  }
   return el;
 }
 
 /* ───────── 오늘의 루틴 (아침 · 마감 · 저녁) · 내 종목 소식 ───────── */
 const SCREEN_STYLE = {
   "RS 순위": "오닐·IBD식 상대강도", "모멘텀": "학술 모멘텀 (12-1개월)", "실적 가속": "오닐 CAN SLIM의 C·A", "저변동성": "저변동성 이상현상",
-  "VCP": "미너비니식", "예상 진입": "Stockbee·로스 하버식", "눌림 반전": "데이비드 라이언식", "초기 전환": "와인스타인 1→2단계",
+  "VCP": "미너비니식", "예상 진입": "Stockbee·로스 하버식", "기술 신호": "볼린저·엘더·코너스", "눌림 반전": "데이비드 라이언식", "초기 전환": "와인스타인 1→2단계",
 };
 const kstNow = () => new Date(Date.now() + 9 * 3600e3);
 const kstDate = (off = 0) => new Date(Date.now() + 9 * 3600e3 + off * 864e5).toISOString().slice(0, 10);
@@ -653,9 +644,8 @@ async function myFeedSection() {
   const items = [
     ...(ev?.kr || []).filter((e) => my.has(e.c) && e.d >= since).map((e) => ({ d: e.d, c: e.c, n: e.n, kind: "공시", tone: "", t: `${e.fix ? "[정정] " : ""}${e.t}`, href: DART_URL(e.no), ext: true, ev: e })),
     ...(ev?.us || []).filter((e) => my.has(e.c)).map((e) => ({ d: e.d, c: e.c, n: e.c, kind: "실적", tone: "mid", t: `실적 발표 ${e.when || ""}${e.eps ? ` · EPS 예상 ${e.eps}` : ""}`, href: `#stock?c=${e.c}&t=기업 정보` })),
-    ...(await mySignals()),
   ].sort((a, b) => (b.d || "").localeCompare(a.d || ""));
-  if (!items.length) return h("section", { class: "card" }, h("h2", {}, "내 종목 소식"), h("p", { class: "hint" }, "최근 7일 동안 관심·보유 종목에 공시·실적·신호가 없었어요."));
+  if (!items.length) return h("section", { class: "card" }, h("h2", {}, "내 종목 소식"), h("p", { class: "hint" }, "최근 7일 동안 관심·보유 종목에 공시·실적 일정이 없었어요."));
   const shown = UI.get("feed.all", false) ? items : items.slice(0, 6);
   const today = kstDate();
   return h("section", { class: "card feed" }, h("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "baseline" } }, h("h2", {}, "내 종목 소식"), h("span", { class: "lbl" }, `${items.length}건`)),
@@ -663,6 +653,122 @@ async function myFeedSection() {
       h("div", { class: "feed-m" }, h("b", {}, x.n), h("span", { class: `pill ${x.tone}` }, x.kind), h("span", { class: "lbl num" }, x.d === today ? "오늘" : x.d > today ? `${x.d.slice(5).replace("-", "/")} 예정` : x.d.slice(5).replace("-", "/"))),
       h("a", { class: "feed-t", href: x.href, target: x.ext ? "_blank" : null, rel: x.ext ? "noopener" : null }, x.t, x.ext ? " ↗" : "")))),
     items.length > 6 ? h("button", { class: "ghost", style: { marginTop: "6px", width: "100%" }, onclick: () => { UI.set("feed.all", !UI.get("feed.all", false)); route(); } }, UI.get("feed.all", false) ? "접기" : `${items.length - 6}건 더 보기`) : null);
+}
+
+/* ───────── 신호 탐지기 (오른쪽 레일) · 기술 신호 화면 ───────── */
+const DET_LV = { risk: ["att", "위험", 0], warn: ["off", "주의", 1], entry: ["good", "진입", 2] };
+const SIG_GUIDE = {
+  bb_lower: ["200일선 위 종목이 전날 볼린저 밴드(20일, 2σ) 하단 밖에서 마감했다가 오늘 다시 안으로 들어온 날이에요.", "상승 추세 안의 일시적 과매도에서 사는 평균 회귀 매매예요. 미국은 20일선 회복 때 짧게 청산, 한국은 몇 주 이상 들고 갈 때 좋았어요."],
+  bb_squeeze: ["200일선 위 종목의 볼린저 밴드 폭이 최근 5일 안에 6개월 최저로 좁아졌다가, 오늘 처음 상단 위로 마감한 날이에요.", "존 볼린저의 '스퀴즈 뒤 확장'이에요. 첫 돌파가 속임수인 경우가 많아, 다음 날 밴드 안으로 되돌아오면 정리해요."],
+  macd_div: ["가격은 이전 저점보다 더 내려갔는데 MACD 히스토그램의 저점은 오히려 높아지고, 히스토그램이 다시 오르기 시작한 날이에요.", "파는 힘이 약해지고 있다는 엘더식 신호예요. 신저가 아래로 다시 내려가면 무효예요."],
+  rsi2: ["200일선 위 종목의 2일 RSI가 10 아래로 처음 떨어진 날이에요.", "래리 코너스의 며칠짜리 반등 매매예요. 종가가 5일선 위로 올라오면 바로 청산해요."],
+};
+async function detectorItems() {
+  const [{ by }, sk, su_, ssu, su, usu, vk, vu] = await Promise.all([allStocks(), get("signals.json"), get("us_signals.json"), get("us_setups.json"), get("setups.json"), get("us_setups.json"), get("vcp.json"), get("us_vcp.json")]);
+  const watch = new Set(watchList()), open = LS.get("dk.journal", []).filter((t) => t.status === "open");
+  const my = new Set([...watch, ...open.map((t) => t.c)]);
+  const q = (c) => (LIVE?.items || []).find((x) => x.kind === "stock" && x.key === c && isNum(x.value) && x.value > 0);
+  const liveOn = LIVE?.session === "open";
+  const out = [];
+  const add = (lv, c, t, sub, extra = {}) => out.push({ lv, c, n: by[c]?.n || extra.n || c, t, sub, href: `#stock?c=${c}`, ...extra });
+  for (const t of open) {
+    const r = by[t.c] || {}, lq = q(t.c), p = lq ? lq.value : r.p, live = !!(lq && liveOn);
+    if (!isNum(p)) continue;
+    const when = live ? "장중" : "종가";
+    if (p <= t.stop) add("risk", t.c, "손절가 이탈", `${when} ${priceFmt(r, p)} ≤ 손절 ${priceFmt(r, t.stop)}`, { live, key: `stop:${t.c}` });
+    else if (p <= t.stop * 1.03) add("warn", t.c, `손절가 ${fmt((p / t.stop - 1) * 100, 1)}% 앞`, `손절 ${priceFmt(r, t.stop)}`, { live });
+    const kr = !isUS(r);
+    const line = kr ? r.ch : r.m50, lname = kr ? "샹들리에 청산선" : "50일선";
+    if (isNum(line) && p > t.stop) {
+      if (p < line) add("risk", t.c, `${lname} 아래${live ? " (장중)" : ""}`, `${lname} ${priceFmt(r, line)}${live ? " · 종가로 확인" : " · 매도 가이드상 정리 차례"}`, { live, key: `exit:${t.c}` });
+      else if (p < line * 1.02) add("warn", t.c, `${lname} ${fmt((p / line - 1) * 100, 1)}% 위`, `${lname} ${priceFmt(r, line)}`, { live });
+    }
+  }
+  for (const [d, mk] of [[sk, "국내"], [su_, "미국"]]) for (const x of d?.rows || []) if (my.has(x.c)) {
+    const bt = d.rules[x.k]?.bt;
+    add("entry", x.c, d.rules[x.k]?.name || x.k, `${x.ago === 0 ? "오늘" : `${x.ago}일 전`} · 백테스트 승률 ${bt?.win ?? "–"}%`, { n: x.n, href: `#screen?k=기술 신호&m=${mk}` });
+  }
+  for (const [d, mk] of [[su, "국내"], [usu, "미국"]]) {
+    for (const x of d?.anticip || []) if (my.has(x.c)) {
+      const lq = q(x.c), p = lq ? lq.value : x.p, live = !!(lq && liveOn);
+      if (p > x.pivot) add("entry", x.c, `20일 고점 돌파${live ? " (장중)" : ""}`, `예상 진입 후보 · 고점 ${priceFmt(x, x.pivot)}`, { live, key: `piv:${x.c}` });
+      else if (x.tier === "확인") add("entry", x.c, "예상 진입 확인", `5일 범위 ${fmt(x.rng5, 1)}% · 손절 ${priceFmt(x, x.stop)}`, { href: `#screen?k=예상 진입&m=${mk}` });
+      else if (p >= x.pivot * 0.97) add("warn", x.c, `20일 고점 ${fmt((x.pivot / p - 1) * 100, 1)}% 앞`, "예상 진입 관찰 종목");
+      if (x.heat?.length && open.some((t) => t.c === x.c)) add("warn", x.c, "과열 경고", x.heat.join(" · "));
+    }
+    for (const x of d?.pullback || []) if (my.has(x.c)) add("entry", x.c, "눌림 반전", `${x.ago === 0 ? "오늘" : `${x.ago}일 전`} · 손절 ${priceFmt(x, x.stop)}`, { href: `#screen?k=눌림 반전&m=${mk}` });
+    for (const x of d?.early || []) if (my.has(x.c) && x.brk) add("entry", x.c, "초기 전환 돌파", "오늘 20일 고점을 거래 늘며 돌파");
+  }
+  for (const [d, mk] of [[vk, "국내"], [vu, "미국"]]) for (const x of d?.rows || []) if (my.has(x.c) && x.grade === "A") {
+    const lq = q(x.c), p = lq ? lq.value : x.p;
+    if (isNum(x.pivot) && p > x.pivot) add("entry", x.c, `VCP 피벗 돌파${lq && liveOn ? " (장중)" : ""}`, `피벗 ${priceFmt(x, x.pivot)}`, { live: !!(lq && liveOn), key: `vcp:${x.c}` });
+    else add("entry", x.c, "VCP A등급", `피벗 ${isNum(x.pivot) ? priceFmt(x, x.pivot) : "–"}까지 ${isNum(x.pivot) ? fmt((x.pivot / p - 1) * 100, 1) : "–"}%`, { href: `#screen?k=VCP&m=${mk}` });
+  }
+  const seen = new Set();
+  return out.filter((x) => { const k = `${x.c}|${x.t}`; if (seen.has(k)) return false; seen.add(k); return true; })
+    .sort((a, b) => DET_LV[a.lv][2] - DET_LV[b.lv][2] || (b.live ? 1 : 0) - (a.live ? 1 : 0));
+}
+let DET_EL = null;
+async function signalDetector() {
+  const items = await detectorItems();
+  const open = LS.get("dk.journal", []).filter((t) => t.status === "open").length, nw = watchList().length;
+  const liveOn = LIVE?.session === "open";
+  const all = UI.get("det.all", false), shown = all ? items : items.slice(0, 6);
+  const k = h("section", { class: "card detector", id: "detector" },
+    h("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "center" } }, h("h2", {}, "신호 탐지기"),
+      h("span", { class: `det-st${liveOn ? " on" : ""}` }, h("i"), liveOn ? "실시간 감시 중" : "종가 기준")),
+    h("div", { class: "lbl", style: { fontSize: "12px", margin: "2px 0 6px" } }, `관심 ${nw} · 보유 ${open}${liveOn ? " · 국내 15초마다 확인" : ""}`),
+    items.length ? h("ul", { class: "det-list" }, shown.map((x) => h("li", { class: `det-${x.lv}` },
+      h("a", { href: x.href }, h("span", { class: "det-dot" }), h("div", { class: "det-b" },
+        h("div", { class: "det-h" }, h("b", {}, x.n), h("span", { class: `pill ${DET_LV[x.lv][0]}` }, x.t)),
+        h("div", { class: "lbl det-s" }, x.sub))))))
+      : h("p", { class: "hint" }, "지금 켜진 신호가 없어요. 관심 종목을 늘리거나 일지에 보유 종목을 넣으면 더 많이 잡혀요."),
+    items.length > 6 ? h("button", { class: "ghost", style: { width: "100%", marginTop: "4px" }, onclick: () => { UI.set("det.all", !all); refreshDetector(); } }, all ? "접기" : `${items.length - 6}건 더 보기`) : null,
+    h("div", { style: { display: "flex", justifyContent: "space-between", marginTop: "8px", fontSize: "13px", fontWeight: 600 } },
+      h("a", { href: "#screen?k=기술 신호" }, "오늘 시장 전체 신호 →"), h("a", { href: "#journal", style: { color: "var(--text-2)" } }, "매매 일지")));
+  DET_EL = k;
+  notifyLive(items);
+  return k;
+}
+async function refreshDetector() {
+  if (!DET_EL?.isConnected) return;
+  const el = await signalDetector();
+  document.getElementById("detector")?.replaceWith(el);
+}
+/** 장중 새로 켜진 위험·돌파 신호는 화면 구석에 알림 (같은 날 같은 신호는 한 번만) */
+function notifyLive(items) {
+  const day = kstDate(), seen = new Set(JSON.parse(sessionStorage.getItem(`det.seen.${day}`) || "[]"));
+  const fresh = items.filter((x) => x.live && x.key && !seen.has(x.key));
+  if (!fresh.length) return;
+  fresh.forEach((x) => seen.add(x.key));
+  sessionStorage.setItem(`det.seen.${day}`, JSON.stringify([...seen]));
+  let box = document.getElementById("toasts");
+  if (!box) { box = h("div", { id: "toasts", role: "status", "aria-live": "polite" }); document.body.append(box); }
+  for (const x of fresh.slice(0, 3)) {
+    const t = h("a", { class: `toast det-${x.lv}`, href: x.href, onclick: () => t.remove() }, h("b", {}, `${x.n} · ${x.t}`), h("span", {}, x.sub));
+    box.append(t);
+    setTimeout(() => t.remove(), 12000);
+  }
+}
+function techSignalBody(v, d, us_) {
+  if (!d) return v.append(h("div", { class: "empty" }, "데이터가 아직 없어요. 다음 장 마감 수집 후 채워져요."));
+  const keys = Object.keys(d.rules);
+  const cur = keys.includes(UI.get("sc.tk")) ? UI.get("sc.tk") : "전체";
+  const rows = d.rows.filter((x) => cur === "전체" || x.k === cur);
+  v.append(
+    guideBox(`이렇게 써요 · 기술 신호 (${us_ ? "미국" : "국내"})`, keys.map((k) => {
+      const r = d.rules[k], bt = r.bt;
+      return [`${r.name} (${r.style}):`, `${SIG_GUIDE[k][0]} ${SIG_GUIDE[k][1]} 백테스트: ${bt.hold} 평균 ${bt.avg > 0 ? "+" : ""}${bt.avg}% · 승률 ${bt.win}% (같은 조건 무작위 날 ${bt.base > 0 ? "+" : ""}${bt.base}% · ${bt.base_win}%, ${fmt(bt.n)}건).`];
+    }).concat([[`청산선:`, `${d.exit.desc}. ${us_ ? "미국은 50일선 추적이 청산 규칙 중 가장 좋았어요." : "한국은 샹들리에 청산이 20일선·50일선 추적보다 나았어요."} 보유 종목이 이 선 아래로 가면 신호 탐지기에 '위험'으로 떠요.`]]),
+    `2021~26년 ${us_ ? "S&P 500·나스닥 100" : "국내 거래대금 10억 이상 보통주"}로 여덟 가지 신호를 시험해, 같은 조건의 무작위 날보다 나았던 것만 남겼어요. 볼린저 하단 복귀처럼 시장마다 통한 보유 기간이 달라요. 제외: TTM 스퀴즈, 앵커드 VWAP, 터틀 55일 돌파${us_ ? ", 볼린저 스퀴즈" : ", RSI(2), MACD 다이버전스"}.`),
+    h("div", { class: "filters", style: { margin: "4px 0 10px" } }, seg(["전체", ...keys], cur, (x) => { UI.set("sc.tk", x); route(); }, (x) => (x === "전체" ? x : d.rules[x].name))),
+    rows.length ? table(rows, [nameCol, { k: "k", t: "신호", l: true, f: (x) => h("span", { class: "pill good" }, d.rules[x.k]?.name) },
+      { k: "ago", t: "날짜", l: true, f: (x) => (x.ago === 0 ? h("b", {}, "오늘") : `${x.ago}일 전`) }, { k: "s", t: "업종", l: true },
+      { k: "p", t: "현재가", f: (x) => priceFmt(x) }, pctCol("r1d", "오늘"), { k: "rs", t: "RS", f: (x) => rsBadge(x.rs) },
+      { k: "band", t: "참고", f: (x) => (x.k === "rsi2" ? `RSI(2) ${fmt(x.rsi2, 1)}` : isNum(x.band) ? h("span", {}, x.k === "bb_squeeze" ? "상단 " : "하단 ", priceFmt(x, x.band)) : "–") },
+      { k: "cap", t: "시총", f: (x) => capFmt(x) }], { sortKey: null })
+      : h("div", { class: "empty" }, `최근 ${d.days}거래일 동안 이 신호가 나온 종목이 없어요.`),
+    h("p", { class: "hint" }, `최근 ${d.days}거래일 신호 ${fmt(rows.length)}건 · 기준일 ${d.asof} · 관심·보유 종목에 신호가 뜨면 오른쪽 '신호 탐지기'에 나타나요`));
 }
 
 /** 국내·미국 공통 탭: 개요 · 섹터 · 종목 */
@@ -1635,7 +1741,7 @@ function memoTab(v, r) {
       h("a", { href: "#journal", style: { display: "inline-block", marginTop: "10px", fontSize: "13px" } }, "매매 일지 열기 →"))));
 }
 /* ───────── 스크리너 ───────── */
-const SCREENS = ["RS 순위", "모멘텀", "실적 가속", "저변동성", "VCP", "예상 진입", "눌림 반전", "초기 전환", "전략 성적표", "백테스트"];
+const SCREENS = ["RS 순위", "모멘텀", "실적 가속", "저변동성", "VCP", "예상 진입", "눌림 반전", "초기 전환", "기술 신호", "전략 성적표", "백테스트"];
 const SETUP_KINDS = ["예상 진입", "눌림 반전", "초기 전환"];
 const SCREEN_DESC = {
   "RS 순위": "시장 전체에서 최근 1년(최근 3개월에 2배 가중) 수익률이 몇 등인지 보여줘요. 다른 전략의 기본 재료예요.",
@@ -1646,6 +1752,7 @@ const SCREEN_DESC = {
   "예상 진입": "돌파를 기다리지 않고, 고점 바로 아래에서 조용히 좁아진 날 미리 사는 자리예요. 한국 백테스트에서 가장 강했던 진입 방식이에요(승률이 돌파 매수의 두 배).",
   "눌림 반전": "강한 종목이 고점에서 10~25% 밀렸다가 장중 신저가 뒤 위쪽에서 마감한 날이에요. 미국에서 가장 좋았던 진입 방식이에요.",
   "초기 전환": "바닥(1단계)에서 상승(2단계)으로 넘어가는 중인 종목이에요. 가격은 이미 회복했고 느린 이평선 배열만 남았어요.",
+  "기술 신호": "볼린저 밴드·MACD·RSI 같은 보조지표 신호 중, 우리 데이터 백테스트에서 실제로 통했던 것만 모았어요. 관심·보유 종목에 뜨면 신호 탐지기가 알려줘요.",
   "전략 성적표": "과거 데이터로 각 전략을 매주 검사해, 그 뒤 수익률을 같은 날 시장 평균과 비교했어요.",
 };
 const SCORE_NAME = { "RS 순위": "RS 상위", "모멘텀": "모멘텀", "저변동성": "저변동성" };
@@ -1655,12 +1762,13 @@ async function renderScreen(v, params) {
   const kind = SCREENS.includes(params.get("k")) ? params.get("k") : SCREENS.includes(UI.get("sc.k")) ? UI.get("sc.k") : "RS 순위";
   UI.set("sc.m", mk); UI.set("sc.k", kind);
   const us_ = mk === "미국";
+  const tsig = await get(us_ ? "us_signals.json" : "signals.json");
   const [st, d, vcp, rg, su] = await Promise.all([get(us_ ? "us_stocks.json" : "stocks.json"), get(us_ ? "us_strategy.json" : "strategy.json"), get(us_ ? "us_vcp.json" : "vcp.json"), get(us_ ? "us_regime.json" : "regime.json"), get(us_ ? "us_setups.json" : "setups.json")]);
   const best = bestNow(d?.score);
   const fit = rg && isNum(rg.score) ? (rg.score >= 60 ? ["모멘텀", "VCP"] : rg.score >= 40 ? ["모멘텀", "실적 가속"] : ["저변동성"]) : [];
   const counts = { "RS 순위": st?.rows?.length, "모멘텀": d?.momentum?.length, "실적 가속": (d?.accel || []).filter((x) => x.accel).length,
     "저변동성": d?.lowvol?.length, "VCP": vcp?.rows?.length,
-    "예상 진입": su?.anticip?.filter((x) => x.tier === "확인").length, "눌림 반전": su?.pullback?.length, "초기 전환": su?.early_total };
+    "예상 진입": su?.anticip?.filter((x) => x.tier === "확인").length, "눌림 반전": su?.pullback?.length, "초기 전환": su?.early_total, "기술 신호": tsig?.rows?.length };
   const BEST_SETUP = us_ ? "눌림 반전" : "예상 진입";
   const scoreOf = (k) => (d?.score?.rows || []).find((x) => x.name === (SCORE_NAME[k] || k));
   const pick = (k) => { UI.set("sc.k", k); location.hash = `#screen?k=${k}&m=${mk}`; };
@@ -1692,6 +1800,7 @@ async function renderScreen(v, params) {
   if (kind === "백테스트") { body.querySelector(".sdesc")?.remove(); return backtestBody(body, us_); }
   if (kind === "VCP") return vcpBody(body, vcp, us_);
   if (SETUP_KINDS.includes(kind)) return setupBody(body, su, kind, us_);
+  if (kind === "기술 신호") return techSignalBody(body, tsig, us_);
   if (kind === "RS 순위") return rsBody(body, st, us_, params);
   return strategyBody(body, d, kind, us_, liqTxt);
 }

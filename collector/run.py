@@ -215,6 +215,18 @@ def run_daily(today: str):
         write_json("rotation_stocks.json", rot_page)
     except Exception as e:  # noqa: BLE001
         log(f"종목 순환 실패: {e}")
+    try:
+        import detect
+        f_ = (adj / panel["close"]).reindex(columns=keep)
+        sg, lv = detect.build(clean["close"], None if panel["high"].empty else panel["high"].reindex(columns=keep) * f_,
+                              None if panel["low"].empty else panel["low"].reindex(columns=keep) * f_, stocks, "KR", MIN_VAL20)
+        for r in stocks:
+            if r["c"] in lv:
+                r.update(lv[r["c"]])
+        write_json("signals.json", sg)
+        log(f"기술 신호: {len(sg['rows'])}건")
+    except Exception as e:  # noqa: BLE001
+        log(f"기술 신호 실패: {e}")
     write_json("stocks.json", {"asof": asof, "rows": stocks})
     write_json("sector.json", sector)
     write_json("market.json", market)

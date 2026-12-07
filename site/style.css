@@ -497,3 +497,25 @@ a.chk-row:hover { text-decoration: none; }
 .routine .rt-list li { grid-template-columns: 1fr; gap: 2px; padding: 8px 0; font-size: 13.5px; }
 .routine .rt-k { font-size: 12px; }
 .routine .rt-ix { margin-right: 8px; white-space: nowrap; }
+
+/* 신호 탐지기 */
+.det-st { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-3); }
+.det-st i { width: 7px; height: 7px; border-radius: 50%; background: var(--text-3); }
+.det-st.on { color: var(--ok); font-weight: 600; }
+.det-st.on i { background: var(--ok); animation: detpulse 1.6s ease-in-out infinite; }
+@keyframes detpulse { 0%, 100% { opacity: 1; box-shadow: 0 0 0 0 color-mix(in srgb, var(--ok) 50%, transparent); } 50% { opacity: .6; box-shadow: 0 0 0 5px transparent; } }
+@media (prefers-reduced-motion: reduce) { .det-st.on i { animation: none; } }
+.det-list { list-style: none; margin: 0; padding: 0; }
+.det-list li { border-top: 1px solid var(--line); }
+.det-list li:first-child { border-top: 0; }
+.det-list a { display: grid; grid-template-columns: 10px minmax(0, 1fr); gap: 8px; padding: 8px 0; color: inherit; text-decoration: none; }
+.det-dot { width: 8px; height: 8px; border-radius: 50%; margin-top: 6px; background: var(--ok); }
+.det-risk .det-dot { background: var(--up); }
+.det-warn .det-dot { background: var(--warn); }
+.det-h { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; font-size: 13.5px; }
+.det-h .pill { font-size: 11px; padding: 1px 7px; }
+.det-s { font-size: 12px; margin-top: 2px; line-height: 1.4; }
+#toasts { position: fixed; right: 16px; bottom: 16px; display: grid; gap: 8px; z-index: 50; max-width: 320px; }
+.toast { display: grid; gap: 2px; padding: 10px 14px; border-radius: 12px; background: var(--surface); color: var(--text); text-decoration: none; font-size: 13px; box-shadow: 0 6px 24px rgba(0,0,0,.14); border-left: 4px solid var(--ok); }
+.toast.det-risk { border-left-color: var(--up); }
+.toast span { color: var(--text-2); font-size: 12px; }
