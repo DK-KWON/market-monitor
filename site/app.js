@@ -544,7 +544,7 @@ async function rail() {
       h("span", { style: { minWidth: 0 } }, h("span", { class: "nm" }, r.n), h("span", { class: "code" }, r.c)),
       h("span", { class: "rt", "data-live-code": isUS(r) ? null : r.c, "data-fmt": "row" }, h("b", { class: "num lv" }, priceFmt(r)), h("span", { class: `lc num ${sgn(r.r1d)}` }, pct(r.r1d)))))
       : h("p", { class: "hint" }, tab === "보유" ? "종목 페이지의 '매수 계산'에서 일지에 추가하면 여기에 보여요." : "종목 페이지에서 ☆ 관심을 누르면 여기에 모여요.")));
-  const me = await myEventsSection();
+  const me = await myFeedSection();
   if (me) el.append(me);
   if (jr.length) {
     el.append(h("section", { class: "card" }, h("h2", { style: { marginBottom: "6px" } }, "보유 종목 점검"),
@@ -557,6 +557,123 @@ async function rail() {
       h("a", { href: "#journal", style: { fontSize: "13px" } }, "매매 일지 열기 →")));
   }
   return el;
+}
+
+/* ───────── 오늘의 루틴 (아침 · 마감 · 저녁) · 내 종목 소식 ───────── */
+const SCREEN_STYLE = {
+  "RS 순위": "오닐·IBD식 상대강도", "모멘텀": "학술 모멘텀 (12-1개월)", "실적 가속": "오닐 CAN SLIM의 C·A", "저변동성": "저변동성 이상현상",
+  "VCP": "미너비니식", "예상 진입": "Stockbee·로스 하버식", "눌림 반전": "데이비드 라이언식", "초기 전환": "와인스타인 1→2단계",
+};
+const kstNow = () => new Date(Date.now() + 9 * 3600e3);
+const kstDate = (off = 0) => new Date(Date.now() + 9 * 3600e3 + off * 864e5).toISOString().slice(0, 10);
+const chg = (s) => (s?.v?.length > 1 ? (s.v.at(-1) / s.v.at(-2) - 1) * 100 : null);
+/** 내 종목(관심 + 보유)에 걸린 오늘의 신호: 스캐너 · 과열 · VCP */
+async function mySignals() {
+  const my = myCodes();
+  if (!my.size) return [];
+  const [su, us, vk, vu] = await Promise.all([get("setups.json"), get("us_setups.json"), get("vcp.json"), get("us_vcp.json")]);
+  const out = [];
+  for (const [d, mk] of [[su, "kr"], [us, "us"]]) {
+    if (!d) continue;
+    for (const x of d.anticip || []) if (my.has(x.c)) out.push({ d: d.asof, c: x.c, n: x.n, kind: "신호", tone: x.tier === "확인" ? "good" : "mid", t: `예상 진입 ${x.tier} · 5일 범위 ${fmt(x.rng5, 1)}% · 20일 고점까지 ${fmt(x.to_pivot, 1)}%`, href: `#screen?k=예상 진입&m=${mk === "us" ? "미국" : "국내"}` });
+    for (const x of d.pullback || []) if (my.has(x.c)) out.push({ d: x.date, c: x.c, n: x.n, kind: "신호", tone: "good", t: `눌림 반전 · 고점 대비 ${fmt(x.dd, 1)}%에서 장중 반전`, href: `#screen?k=눌림 반전&m=${mk === "us" ? "미국" : "국내"}` });
+    for (const x of d.early || []) if (my.has(x.c) && x.brk) out.push({ d: d.asof, c: x.c, n: x.n, kind: "신호", tone: "good", t: "초기 전환 · 오늘 20일 고점 돌파", href: `#screen?k=초기 전환&m=${mk === "us" ? "미국" : "국내"}` });
+    const seen = new Set();
+    for (const k of ["anticip", "pullback", "early"]) for (const x of d[k] || []) if (my.has(x.c) && x.heat?.length && !seen.has(x.c)) { seen.add(x.c); out.push({ d: d.asof, c: x.c, n: x.n, kind: "과열", tone: "off", t: x.heat.join(" · "), href: `#stock?c=${x.c}` }); }
+  }
+  for (const [d, mk] of [[vk, "국내"], [vu, "미국"]]) for (const x of d?.rows || []) if (my.has(x.c) && x.grade === "A") out.push({ d: d.asof, c: x.c, n: x.n, kind: "신호", tone: "good", t: `VCP A등급 · 수축 ${x.depths?.join("→")}%`, href: `#screen?k=VCP&m=${mk}` });
+  return out;
+}
+/** 홈 맨 위: 시간대별 핵심 (머니터링식 '루틴') */
+async function routineCard() {
+  const [m, um, rg, urg, sec, fl, su, uss, vcp, ev, br, meta, st] = await Promise.all(["market.json", "us_market.json", "regime.json", "us_regime.json", "sector.json", "flows.json",
+    "setups.json", "us_setups.json", "vcp.json", "events.json", "briefs.json", "meta.json", "stocks.json"].map((f) => get(f)));
+  const hm = kstNow().getUTCHours() * 100 + kstNow().getUTCMinutes();
+  const auto = hm < 1200 ? "아침" : hm < 1750 ? "마감" : "저녁";
+  const tab = ["아침", "마감", "저녁"].includes(UI.get("rt.t")) && UI.get("rt.day") === kstDate() ? UI.get("rt.t") : auto;
+  const k = h("section", { class: "card routine" });
+  const my = myCodes();
+  const by = Object.fromEntries((st?.rows || []).map((r) => [r.c, r]));
+  const sigs = await mySignals();
+  const li = (label, body, href) => h("li", {}, h("span", { class: "rt-k" }, label), h("div", { class: "rt-v" }, href ? h("a", { href }, body) : body));
+  const names = (rows, n = 3) => rows.slice(0, n).map((x, i) => [i ? ", " : "", h("a", { href: `#stock?c=${x.c}` }, x.n)]);
+  const brief = (mode) => (br?.briefs || []).find((b) => b.mode === mode);
+  const briefTop = (b, n = 4) => { if (!b) return null; const L = briefLines(b.text); let p = briefSection(L, ["흐름", "핵심"]).filter((x) => x.type === "l"); if (!p.length) p = L.filter((x) => x.type === "l"); return p.slice(0, n); };
+  const ix = (name, s) => { const c = chg(s); return h("span", { class: "rt-ix" }, name, " ", h("b", { class: `num ${sgn(c)}` }, pct(c))); };
+  const body = h("div");
+  const T = {
+    "아침": () => {
+      const b = brief("am"), top = briefTop(b, 3);
+      const today = kstDate(), tmr = kstDate(1);
+      const earn = (ev?.us || []).filter((e) => e.d === today || e.d === tmr);
+      const myEarn = earn.filter((e) => my.has(e.c));
+      const newDis = (ev?.kr || []).filter((e) => my.has(e.c) && e.d >= kstDate(-1));
+      return [h("ul", { class: "rt-list" },
+        li("간밤 미국", [ix("S&P 500", um?.index?.["S&P 500"]), ix("나스닥", um?.index?.["나스닥"]), urg && isNum(urg.score) ? h("span", { class: "lbl" }, ` · 미국 체력 ${fmt(urg.score)}점 ${GUIDE(urg.score)[1]}`) : null]),
+        top ? li("아침 시황", h("div", {}, top.map((x) => h("div", { class: "rt-line" }, x.text)), h("a", { href: `#brief?id=${b.id}`, class: "lbl" }, `${briefDay(b)} 전체 보기 →`))) : null,
+        li("실적 발표", earn.length ? [`오늘·내일 미국 ${earn.length}건`, myEarn.length ? h("b", {}, ` · 내 종목 ${myEarn.map((e) => e.c).join(", ")}`) : ""] : "오늘·내일 예정 없음", "#us?t=실적 일정"),
+        li("내 종목 공시", newDis.length ? newDis.slice(0, 3).map((e, i) => [i ? " · " : "", h("a", { href: DART_URL(e.no), target: "_blank", rel: "noopener" }, `${e.n} ${e.t}`)]) : "어제 이후 새 공시 없음"),
+        li("오늘 볼 것", rg && isNum(rg.score) ? `국내 체력 ${fmt(rg.score)}점(${GUIDE(rg.score)[1]}) · ${GUIDE(rg.score)[2]}` : "–"))];
+    },
+    "마감": () => {
+      const ft = fl?.total, fi = ft?.d?.length ? ft.d.length - 1 : -1;
+      const secs = [...(sec?.rows || [])].filter((r) => isNum(r["1일"])).sort((a, b) => b["1일"] - a["1일"]);
+      const ant = (su?.anticip || []).filter((x) => x.tier === "확인" && !x.heat?.length);
+      const brk = (su?.early || []).filter((x) => x.brk);
+      const va = (vcp?.rows || []).filter((x) => x.grade === "A");
+      const kosp = m?.index?.KOSPI;
+      return [h("ul", { class: "rt-list" },
+        li("지수", [ix("코스피", kosp), ix("코스닥", m?.index?.KOSDAQ), isNum(kosp?.a?.at(-1)) ? h("span", { class: "lbl" }, ` · 코스피 거래대금 ${fmt(kosp.a.at(-1) / 1e12, 1)}조`) : null]),
+        rg && isNum(rg.score) ? li("시장 체력", [h("b", {}, `${fmt(rg.score)}점 ${GUIDE(rg.score)[1]}`), isNum(rg.score_1w) ? h("span", { class: "lbl" }, ` · 1주 전보다 ${rg.score - rg.score_1w > 0 ? "+" : ""}${fmt(rg.score - rg.score_1w)}`) : null, rg.exposure?.label ? h("span", { class: "lbl" }, ` · 권장 비중 ${rg.exposure.label}`) : null]) : null,
+        secs.length ? li("업종", [h("span", {}, "강세 "), secs.slice(0, 2).map((r, i) => [i ? ", " : "", r.name, " ", h("span", { class: `num ${sgn(r["1일"])}` }, pct(r["1일"]))]), h("span", {}, " · 약세 "), secs.at(-1).name, " ", h("span", { class: `num ${sgn(secs.at(-1)["1일"])}` }, pct(secs.at(-1)["1일"]))], "#kr?t=섹터") : null,
+        fi >= 0 ? li("수급", [`외국인 `, h("b", { class: `num ${sgn(ft.f[fi])}` }, `${ft.f[fi] > 0 ? "+" : ""}${fmt(ft.f[fi])}억`), " · 기관 ", h("b", { class: `num ${sgn(ft.i[fi])}` }, `${ft.i[fi] > 0 ? "+" : ""}${fmt(ft.i[fi])}억`)], "#kr?t=수급") : null,
+        li("진입 자리", [h("a", { href: "#screen?k=예상 진입&m=국내" }, `예상 진입 확인 ${ant.length}`), ant.length ? [" (", names(ant), ")"] : "",
+          " · ", h("a", { href: "#screen?k=초기 전환&m=국내" }, `초기 전환 돌파 ${brk.length}`), " · ", h("a", { href: "#screen?k=VCP&m=국내" }, `VCP A ${va.length}`)]),
+        li("내 종목", sigs.length ? sigs.slice(0, 3).map((x, i) => [i ? " · " : "", h("a", { href: `#stock?c=${x.c}` }, x.n), ` ${x.t.split(" · ")[0]}`]) : "오늘 새 신호 없음"))];
+    },
+    "저녁": () => {
+      const b = brief("pm"), top = briefTop(b, 4);
+      const tmr = (ev?.us || []).filter((e) => e.d === kstDate() || e.d === kstDate(1));
+      const open = LS.get("dk.journal", []).filter((t) => t.status === "open");
+      return [h("ul", { class: "rt-list" },
+        top ? li("저녁 시황", h("div", {}, top.map((x) => h("div", { class: "rt-line" }, x.text)), h("a", { href: `#brief?id=${b.id}`, class: "lbl" }, `${briefDay(b)} 전체 보기 →`))) : li("저녁 시황", "17:50쯤 올라와요"),
+        li("오늘 밤 미국", tmr.length ? `실적 발표 ${tmr.length}건 (${tmr.slice(0, 4).map((e) => e.c).join(", ")}${tmr.length > 4 ? " 등" : ""})` : "주요 실적 발표 없음", "#us?t=실적 일정"),
+        li("복기", open.length ? [`보유 ${open.length}종목 매도 가이드 확인하기`] : "보유 종목 없음 · 오늘 매매가 있었다면 일지에 기록하기", "#journal"),
+        li("내일 준비", [`예상 진입 후보 ${(su?.anticip || []).filter((x) => x.tier === "확인").length}개 차트 확인 → 관심 종목에 넣기`], "#screen?k=예상 진입&m=국내"))];
+    },
+  };
+  const NEXT = { "아침": "08:20 장전 수집 · 07:50 아침 시황", "마감": "16:45 마감 수집", "저녁": "17:50 저녁 시황" };
+  const draw = (t) => {
+    UI.set("rt.t", t); UI.set("rt.day", kstDate());
+    body.replaceChildren(...T[t]().filter(Boolean));
+    k.replaceChildren(
+      h("div", { class: "rt-head" }, h("b", { style: { fontSize: "16px" } }, "오늘의 루틴"),
+        h("div", { class: "tabs" }, ["아침", "마감", "저녁"].map((x) => h("button", { class: x === t ? "on" : null, onclick: () => draw(x) }, x))),
+        h("span", { class: "lbl", style: { marginLeft: "auto" } }, `${NEXT[t]}${meta?.generated ? ` · 마지막 수집 ${meta.generated.slice(5)}` : ""}`)),
+      body);
+  };
+  draw(tab);
+  return k;
+}
+/** 오른쪽 레일: 내 종목 소식 (공시 · 실적 · 신호 · 과열을 시간순으로) */
+async function myFeedSection() {
+  const ev = await get("events.json");
+  const my = myCodes();
+  if (!my.size) return null;
+  const since = kstDate(-7);
+  const items = [
+    ...(ev?.kr || []).filter((e) => my.has(e.c) && e.d >= since).map((e) => ({ d: e.d, c: e.c, n: e.n, kind: "공시", tone: "", t: `${e.fix ? "[정정] " : ""}${e.t}`, href: DART_URL(e.no), ext: true, ev: e })),
+    ...(ev?.us || []).filter((e) => my.has(e.c)).map((e) => ({ d: e.d, c: e.c, n: e.c, kind: "실적", tone: "mid", t: `실적 발표 ${e.when || ""}${e.eps ? ` · EPS 예상 ${e.eps}` : ""}`, href: `#stock?c=${e.c}&t=기업 정보` })),
+    ...(await mySignals()),
+  ].sort((a, b) => (b.d || "").localeCompare(a.d || ""));
+  if (!items.length) return h("section", { class: "card" }, h("h2", {}, "내 종목 소식"), h("p", { class: "hint" }, "최근 7일 동안 관심·보유 종목에 공시·실적·신호가 없었어요."));
+  const shown = UI.get("feed.all", false) ? items : items.slice(0, 6);
+  const today = kstDate();
+  return h("section", { class: "card feed" }, h("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "baseline" } }, h("h2", {}, "내 종목 소식"), h("span", { class: "lbl" }, `${items.length}건`)),
+    h("ul", { class: "feed-list" }, shown.map((x) => h("li", {},
+      h("div", { class: "feed-m" }, h("b", {}, x.n), h("span", { class: `pill ${x.tone}` }, x.kind), h("span", { class: "lbl num" }, x.d === today ? "오늘" : x.d > today ? `${x.d.slice(5).replace("-", "/")} 예정` : x.d.slice(5).replace("-", "/"))),
+      h("a", { class: "feed-t", href: x.href, target: x.ext ? "_blank" : null, rel: x.ext ? "noopener" : null }, x.t, x.ext ? " ↗" : "")))),
+    items.length > 6 ? h("button", { class: "ghost", style: { marginTop: "6px", width: "100%" }, onclick: () => { UI.set("feed.all", !UI.get("feed.all", false)); route(); } }, UI.get("feed.all", false) ? "접기" : `${items.length - 6}건 더 보기`) : null);
 }
 
 /** 국내·미국 공통 탭: 개요 · 섹터 · 종목 */
@@ -583,6 +700,7 @@ async function renderKR(v, params) {
   v.append(pageHead("국내 시장", `KOSPI · KOSDAQ · 기준일 ${m.asof}`, mktTabs("kr", tab)));
   const main = h("div", { class: "stack" });
   v.append(h("div", { class: "home-grid" }, main, await rail()));
+  main.append(await routineCard());
   await heroCard(main, rg, strat, m.breadth, false);
   tiles(main, [{ name: "코스피", s: m.index.KOSPI, live: "KOSPI" }, { name: "코스닥", s: m.index.KOSDAQ, live: "KOSDAQ" },
     { name: "S&P 500", s: um?.index?.["S&P 500"], href: "#us" }, { name: "나스닥", s: um?.index?.["나스닥"], href: "#us" }]);
@@ -1569,13 +1687,14 @@ async function renderScreen(v, params) {
     const badge = k === BEST_SETUP ? h("span", { class: "pill good", style: { fontSize: "10.5px", padding: "2px 6px" } }, "백테스트 1위") : fit.includes(k) ? h("span", { class: "pill good", style: { fontSize: "10.5px", padding: "2px 6px" } }, "지금 장에 맞음") : best && SCORE_NAME[k] === best.name ? h("span", { class: "pill", style: { fontSize: "10.5px", padding: "2px 6px" } }, "최근 1위") : null;
     return h("button", { class: `scard${k === kind ? " on" : ""}`, "aria-pressed": k === kind ? "true" : "false", onclick: () => pick(k) },
       h("span", { class: "t" }, h("b", {}, k), badge),
+      SCREEN_STYLE[k] ? h("span", { class: "lbl sc-style" }, SCREEN_STYLE[k]) : null,
       h("span", { class: "b" }, h("span", { class: "lbl" }, h("b", { class: "num", style: { color: "var(--text)" } }, isNum(counts[k]) ? fmt(counts[k]) : "–"), "종목"),
         sc && isNum(sc.ex20_recent) ? h("span", { class: `num ${sgn(sc.ex20_recent)}`, style: { fontSize: "13px", fontWeight: 600 } }, `최근 ${sc.ex20_recent > 0 ? "+" : ""}${fmt(sc.ex20_recent, 1)}%p`) : h("span", { class: "lbl" }, "성적 집계 전")));
   })));
   const body = h("section", { class: "card", style: { marginTop: "16px" } });
   v.append(body);
   const sc = scoreOf(kind);
-  body.append(h("div", { class: "sdesc" }, h("p", {}, SCREEN_DESC[kind]),
+  body.append(h("div", { class: "sdesc" }, h("p", {}, SCREEN_STYLE[kind] ? h("b", {}, `${SCREEN_STYLE[kind]} · `) : null, SCREEN_DESC[kind]),
     sc ? h("div", { class: "perf" },
       h("div", {}, h("div", { class: "lbl" }, "과거 60일 초과"), h("b", { class: `num ${sgn(sc.ex60)}` }, `${sc.ex60 > 0 ? "+" : ""}${fmt(sc.ex60, 1)}%p`)),
       h("div", {}, h("div", { class: "lbl" }, "최근 3개월"), h("b", { class: `num ${sgn(sc.ex20_recent)}` }, `${sc.ex20_recent > 0 ? "+" : ""}${fmt(sc.ex20_recent, 1)}%p`)),

@@ -468,3 +468,23 @@ a.chk-row:hover { text-decoration: none; }
   .stage-card.wide .stage-steps, .stage-card.wide .heat-list { grid-template-columns: 1fr; }
 }
 @media (min-width: 901px) { .aside-sticky { position: sticky; top: 76px; } }
+
+/* 오늘의 루틴 · 내 종목 소식 */
+.routine .rt-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 8px; }
+.rt-list { list-style: none; margin: 0; padding: 0; }
+.rt-list li { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 12px; padding: 9px 0; border-top: 1px solid var(--line); font-size: 14px; line-height: 1.55; }
+.rt-list li:first-child { border-top: 0; }
+.rt-k { color: var(--text-3); font-size: 13px; font-weight: 600; padding-top: 1px; }
+.rt-v a { color: inherit; }
+.rt-v > a { text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 3px; }
+.rt-ix { margin-right: 12px; }
+.rt-line { margin-bottom: 2px; }
+.sc-style { font-size: 11.5px; margin-top: -2px; }
+.feed-list { list-style: none; margin: 4px 0 0; padding: 0; }
+.feed-list li { padding: 9px 0; border-top: 1px solid var(--line); }
+.feed-list li:first-child { border-top: 0; }
+.feed-m { display: flex; gap: 6px; align-items: center; font-size: 13.5px; }
+.feed-m .pill { font-size: 10.5px; padding: 1px 6px; }
+.feed-m .lbl { margin-left: auto; }
+.feed-t { display: block; font-size: 13px; color: var(--text-2); margin-top: 3px; line-height: 1.45; }
+@media (max-width: 560px) { .rt-list li { grid-template-columns: 1fr; gap: 2px; } }

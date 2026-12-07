@@ -45,6 +45,44 @@ def is_trading_day(today: str) -> bool:
         return True
 
 
+def krx_diag() -> None:
+    """KRX 로그인 응답을 직접 받아 상태만 기록 (비밀번호는 남기지 않음). 로그인 실패 원인 확인용."""
+    import os
+    import requests
+    try:
+        from pykrx.website.comm import auth
+        s = requests.Session()
+        auth.warmup_krx_session(s)
+        r = s.post(auth.LOGIN_URL, data={"mbrNm": "", "telNo": "", "di": "", "certType": "", "mbrId": os.getenv("KRX_ID", ""), "pw": os.getenv("KRX_PW", "")},
+                   headers={"User-Agent": auth.USER_AGENT, "Referer": auth.LOGIN_PAGE}, timeout=15)
+        body = " ".join(r.text.split())[:300]
+        log(f"KRX 로그인 응답: HTTP {r.status_code} · {r.headers.get('content-type')} · 최종 주소 {r.url} · 본문 {body!r}")
+    except Exception as e:  # noqa: BLE001
+        log(f"KRX 진단 실패: {e}")
+
+
+def run_daily_retry(today: str, tries: int = 3, wait: int = 240) -> None:
+    """KRX 로그인이 잠깐 HTML 을 돌려주는 경우가 있어 몇 분 간격으로 다시 시도한다."""
+    import time
+    for k in range(tries):
+        try:
+            return run_daily(today)
+        except Exception as e:  # noqa: BLE001
+            msg = f"{type(e).__name__}: {e}"
+            if "JSONDecodeError" not in msg and "Expecting value" not in msg or k == tries - 1:
+                if "Expecting value" in msg:
+                    krx_diag()
+                raise
+            log(f"국내 마감 {k + 1}회째 실패({msg}) → {wait // 60}분 뒤 다시 시도")
+            krx_diag()
+            try:
+                from pykrx.website.comm import auth
+                auth.set_auth_session(None)
+            except Exception:  # noqa: BLE001
+                pass
+            time.sleep(wait)
+
+
 def refresh_macro():
     macro = {**sources.ecos(), **sources.fred()}
     if macro:
@@ -375,7 +413,7 @@ def main():
         if slot == "pre":
             step("과거 백필", run_backfill)
         if slot == "close":
-            step("국내 마감", run_daily, today)
+            step("국내 마감", run_daily_retry, today)
         if slot in ("pre", "close"):
             step("공시·실적 일정", run_events)
         if failed:
