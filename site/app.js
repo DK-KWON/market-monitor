@@ -509,31 +509,12 @@ function rankCard(map, key, sub) {
   draw(tab);
   return card_;
 }
-/** 오른쪽 레일 맨 위: 최신 시황 (핵심 이슈 + 마감/간밤 요약) */
-async function briefRail() {
-  const d = await get("briefs.json");
-  const list = d?.briefs || [];
-  if (!list.length) return null;
-  const b = list[0];
-  const lines = briefLines(b.text);
-  let pick = [...briefSection(lines, ["흐름", "핵심"]), ...briefSection(lines, ["마감", "간밤"])];
-  if (!pick.length) pick = lines.filter((x) => x.type !== "note");
-  return h("section", { class: "card rail-brief" },
-    h("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: "8px" } }, h("h2", {}, "시황"),
-      h("a", { href: tgLink(), target: "_blank", rel: "noopener", class: "lbl" }, "텔레그램 ↗")),
-    h("div", { class: "brief-top", style: { margin: "10px 0 4px" } }, h("span", { class: "pill" }, b.label), h("b", { class: "num" }, briefDay(b)),
-      h("span", { class: "lbl" }, (b.sent_at || "").slice(11, 16))),
-    briefView(pick.slice(0, 10), "sm"),
-    h("div", { style: { display: "flex", gap: "12px", marginTop: "10px", fontSize: "13px", fontWeight: 600 } },
-      h("a", { href: `#brief?id=${b.id}` }, "전체 보기 →"), list.length > 1 ? h("a", { href: "#brief", style: { color: "var(--text-2)" } }, "지난 시황") : null));
-}
 /** 오른쪽 레일: 시황 · 관심 · 보유 */
 async function rail() {
   const { by } = await allStocks();
   const tab = UI.get("rail.t", "관심");
   const el = h("aside", { class: "rail", "aria-label": "시황 · 관심 종목" });
-  const bc = await briefRail();
-  if (bc) el.append(bc);
+  el.append(await routineCard());
   const jr = LS.get("dk.journal", []).filter((t) => t.status === "open");
   const list = tab === "보유" ? jr.map((t) => t.c) : watchList();
   const rows = list.map((c) => by[c]).filter(Boolean);
@@ -591,26 +572,35 @@ async function routineCard() {
   const hm = kstNow().getUTCHours() * 100 + kstNow().getUTCMinutes();
   const auto = hm < 1200 ? "아침" : hm < 1750 ? "마감" : "저녁";
   const tab = ["아침", "마감", "저녁"].includes(UI.get("rt.t")) && UI.get("rt.day") === kstDate() ? UI.get("rt.t") : auto;
-  const k = h("section", { class: "card routine" });
+  const k = h("section", { class: "card routine rail-brief" });
   const my = myCodes();
   const by = Object.fromEntries((st?.rows || []).map((r) => [r.c, r]));
   const sigs = await mySignals();
   const li = (label, body, href) => h("li", {}, h("span", { class: "rt-k" }, label), h("div", { class: "rt-v" }, href ? h("a", { href }, body) : body));
   const names = (rows, n = 3) => rows.slice(0, n).map((x, i) => [i ? ", " : "", h("a", { href: `#stock?c=${x.c}` }, x.n)]);
   const brief = (mode) => (br?.briefs || []).find((b) => b.mode === mode);
-  const briefTop = (b, n = 4) => { if (!b) return null; const L = briefLines(b.text); let p = briefSection(L, ["흐름", "핵심"]).filter((x) => x.type === "l"); if (!p.length) p = L.filter((x) => x.type === "l"); return p.slice(0, n); };
+  const briefBox = (b) => {
+    if (!b) return null;
+    const L = briefLines(b.text);
+    let p = [...briefSection(L, ["흐름", "핵심"]), ...briefSection(L, ["마감", "간밤"])];
+    if (!p.length) p = L.filter((x) => x.type !== "note");
+    return h("div", { class: "rt-brief" },
+      h("div", { class: "brief-top" }, h("span", { class: "pill" }, b.label), h("b", { class: "num" }, briefDay(b)), h("span", { class: "lbl" }, (b.sent_at || "").slice(11, 16))),
+      briefView(p.slice(0, 10), "sm"),
+      h("div", { style: { display: "flex", gap: "12px", marginTop: "8px", fontSize: "13px", fontWeight: 600 } },
+        h("a", { href: `#brief?id=${b.id}` }, "전체 보기 →"), h("a", { href: tgLink(), target: "_blank", rel: "noopener", style: { color: "var(--text-2)" } }, "텔레그램 ↗")));
+  };
   const ix = (name, s) => { const c = chg(s); return h("span", { class: "rt-ix" }, name, " ", h("b", { class: `num ${sgn(c)}` }, pct(c))); };
   const body = h("div");
   const T = {
     "아침": () => {
-      const b = brief("am"), top = briefTop(b, 3);
+      const b = brief("am");
       const today = kstDate(), tmr = kstDate(1);
       const earn = (ev?.us || []).filter((e) => e.d === today || e.d === tmr);
       const myEarn = earn.filter((e) => my.has(e.c));
       const newDis = (ev?.kr || []).filter((e) => my.has(e.c) && e.d >= kstDate(-1));
-      return [h("ul", { class: "rt-list" },
+      return [briefBox(b), h("ul", { class: "rt-list" },
         li("간밤 미국", [ix("S&P 500", um?.index?.["S&P 500"]), ix("나스닥", um?.index?.["나스닥"]), urg && isNum(urg.score) ? h("span", { class: "lbl" }, ` · 미국 체력 ${fmt(urg.score)}점 ${GUIDE(urg.score)[1]}`) : null]),
-        top ? li("아침 시황", h("div", {}, top.map((x) => h("div", { class: "rt-line" }, x.text)), h("a", { href: `#brief?id=${b.id}`, class: "lbl" }, `${briefDay(b)} 전체 보기 →`))) : null,
         li("실적 발표", earn.length ? [`오늘·내일 미국 ${earn.length}건`, myEarn.length ? h("b", {}, ` · 내 종목 ${myEarn.map((e) => e.c).join(", ")}`) : ""] : "오늘·내일 예정 없음", "#us?t=실적 일정"),
         li("내 종목 공시", newDis.length ? newDis.slice(0, 3).map((e, i) => [i ? " · " : "", h("a", { href: DART_URL(e.no), target: "_blank", rel: "noopener" }, `${e.n} ${e.t}`)]) : "어제 이후 새 공시 없음"),
         li("오늘 볼 것", rg && isNum(rg.score) ? `국내 체력 ${fmt(rg.score)}점(${GUIDE(rg.score)[1]}) · ${GUIDE(rg.score)[2]}` : "–"))];
@@ -632,11 +622,10 @@ async function routineCard() {
         li("내 종목", sigs.length ? sigs.slice(0, 3).map((x, i) => [i ? " · " : "", h("a", { href: `#stock?c=${x.c}` }, x.n), ` ${x.t.split(" · ")[0]}`]) : "오늘 새 신호 없음"))];
     },
     "저녁": () => {
-      const b = brief("pm"), top = briefTop(b, 4);
+      const b = brief("pm");
       const tmr = (ev?.us || []).filter((e) => e.d === kstDate() || e.d === kstDate(1));
       const open = LS.get("dk.journal", []).filter((t) => t.status === "open");
-      return [h("ul", { class: "rt-list" },
-        top ? li("저녁 시황", h("div", {}, top.map((x) => h("div", { class: "rt-line" }, x.text)), h("a", { href: `#brief?id=${b.id}`, class: "lbl" }, `${briefDay(b)} 전체 보기 →`))) : li("저녁 시황", "17:50쯤 올라와요"),
+      return [briefBox(b) || h("p", { class: "hint" }, "저녁 시황은 17:50쯤 올라와요."), h("ul", { class: "rt-list" },
         li("오늘 밤 미국", tmr.length ? `실적 발표 ${tmr.length}건 (${tmr.slice(0, 4).map((e) => e.c).join(", ")}${tmr.length > 4 ? " 등" : ""})` : "주요 실적 발표 없음", "#us?t=실적 일정"),
         li("복기", open.length ? [`보유 ${open.length}종목 매도 가이드 확인하기`] : "보유 종목 없음 · 오늘 매매가 있었다면 일지에 기록하기", "#journal"),
         li("내일 준비", [`예상 진입 후보 ${(su?.anticip || []).filter((x) => x.tier === "확인").length}개 차트 확인 → 관심 종목에 넣기`], "#screen?k=예상 진입&m=국내"))];
@@ -647,9 +636,9 @@ async function routineCard() {
     UI.set("rt.t", t); UI.set("rt.day", kstDate());
     body.replaceChildren(...T[t]().filter(Boolean));
     k.replaceChildren(
-      h("div", { class: "rt-head" }, h("b", { style: { fontSize: "16px" } }, "오늘의 루틴"),
-        h("div", { class: "tabs" }, ["아침", "마감", "저녁"].map((x) => h("button", { class: x === t ? "on" : null, onclick: () => draw(x) }, x))),
-        h("span", { class: "lbl", style: { marginLeft: "auto" } }, `${NEXT[t]}${meta?.generated ? ` · 마지막 수집 ${meta.generated.slice(5)}` : ""}`)),
+      h("div", { class: "rt-head" }, h("h2", {}, "오늘의 루틴"),
+        h("div", { class: "tabs" }, ["아침", "마감", "저녁"].map((x) => h("button", { class: x === t ? "on" : null, onclick: () => draw(x) }, x)))),
+      h("div", { class: "lbl rt-when" }, `${NEXT[t]}${meta?.generated ? ` · 마지막 수집 ${meta.generated.slice(5)}` : ""}`),
       body);
   };
   draw(tab);
@@ -700,7 +689,6 @@ async function renderKR(v, params) {
   v.append(pageHead("국내 시장", `KOSPI · KOSDAQ · 기준일 ${m.asof}`, mktTabs("kr", tab)));
   const main = h("div", { class: "stack" });
   v.append(h("div", { class: "home-grid" }, main, await rail()));
-  main.append(await routineCard());
   await heroCard(main, rg, strat, m.breadth, false);
   tiles(main, [{ name: "코스피", s: m.index.KOSPI, live: "KOSPI" }, { name: "코스닥", s: m.index.KOSDAQ, live: "KOSDAQ" },
     { name: "S&P 500", s: um?.index?.["S&P 500"], href: "#us" }, { name: "나스닥", s: um?.index?.["나스닥"], href: "#us" }]);
