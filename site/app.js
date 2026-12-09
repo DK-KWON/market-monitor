@@ -531,6 +531,38 @@ async function rail() {
   return el;
 }
 
+/** 미국 기업 개요(번역본)에서 핵심 줄 뽑기: 무엇을 하는 회사 · 사업 부문 · 주요 고객/제품 · 설립·본사 */
+function usSum(ko) {
+  if (!ko) return [];
+  const clip = (t, n = 140) => {
+    if (t.length <= n) return t;
+    const cut = t.slice(0, n), i = Math.max(cut.lastIndexOf(", "), cut.lastIndexOf(" 및 "));
+    return `${cut.slice(0, i > 50 ? i : n).replace(/[,;\s]+$/, "")} 등`;
+  };
+  const tidy = (t) => t
+    .replace(/(?<=[은는이가] |\s)(?:[가-힣]+(?: [가-힣]+){0,2}, ){2,}[^.]*?(?:지역|국제적으로|전 세계|해외)(?:에서|적으로)?\s?/, "전 세계에서 ")
+    .replace(/(?<=[은는이가] |\s)(?:[가-힣\u200b]+(?: [가-힣]+){0,2}, ){3,}[^.]*?에서\s?/, "여러 나라에서 ")
+    .replace(/전 세계에서 에서/, "전 세계에서").replace(/^(이|그) 회사는\s*/, "").replace(/^또한\s*(회사는\s*)?/, "").replace(/\s+/g, " ").trim();
+  const ss = ko.replace(/\s+/g, " ").split(/(?<=다\.)\s+/).map((x) => x.trim()).filter((x) => x.length > 8);
+  if (!ss.length) return [];
+  const commas = (x) => (x.match(/,/g) || []).length;
+  const used = new Set([0]);
+  const out = [clip(tidy(ss[0]), 160)];
+  const pick = (re) => { const i = ss.findIndex((x, j) => !used.has(j) && re.test(x) && !/;|설립|본사/.test(x) && commas(x) <= 6 && x.length <= 260); if (i >= 0) { used.add(i); return ss[i]; } return null; };
+  const seg = pick(/부문/);
+  if (seg) out.push(clip(tidy(seg)));
+  const cust = pick(/고객|판매합니다|공급합니다|제공합니다/);
+  if (cust && out.length < 3) out.push(clip(tidy(cust)));
+  const fd = ss.find((x) => /설립|본사/.test(x));
+  if (fd) {
+    const y = /(\d{4})년에? 설립/.exec(fd)?.[1];
+    const hq = /([가-힣A-Za-z .]+?)에 본사/.exec(fd)?.[1]?.replace(/^.*(?:있으며|며|고)\s+/, "").trim();
+    const t = [y ? `${y}년 설립` : null, hq ? `본사 ${hq}` : null].filter(Boolean).join(" · ");
+    if (t) out.push(t);
+  }
+  return out;
+}
+
 /* ───────── 오늘의 루틴 (아침 · 마감 · 저녁) · 내 종목 소식 ───────── */
 const SCREEN_STYLE = {
   "RS 순위": "오닐·IBD식 상대강도", "모멘텀": "학술 모멘텀 (12-1개월)", "실적 가속": "오닐 CAN SLIM의 C·A", "저변동성": "저변동성 이상현상",
@@ -912,15 +944,17 @@ function profileCard(r, p) {
     k.body.append(docs);
     return k.el;
   }
-  // 미국
+  // 미국: 번역본에서 핵심 줄을 뽑아 한국 종목처럼 요약으로 먼저 보여주고, 전체 설명은 펼쳐 보기
   if (p?.desc) {
     const ko = p.desc_ko;
-    const txt = h("p", { class: "pf-desc clamp" }, ko || p.desc);
+    const sum = p.sum?.length ? p.sum : usSum(ko);
+    const txt = h("p", { class: "pf-desc", hidden: !!sum.length || null }, ko || p.desc);
     const orig = h("p", { class: "pf-desc pf-orig", hidden: true }, p.desc);
-    const more = h("button", { class: "ghost", onclick: () => { txt.classList.toggle("clamp"); more.textContent = txt.classList.contains("clamp") ? "더 보기" : "접기"; } }, "더 보기");
+    const more = h("button", { class: "ghost", onclick: () => { txt.hidden = !txt.hidden; more.textContent = txt.hidden ? "전체 설명" : "전체 설명 닫기"; } }, sum.length ? "전체 설명" : "접기");
     const src = ko ? h("button", { class: "ghost", onclick: () => { orig.hidden = !orig.hidden; src.textContent = orig.hidden ? "영문 원문" : "원문 닫기"; } }, "영문 원문") : null;
-    k.body.append(txt, h("div", { class: "pf-links", style: { marginTop: "4px", alignItems: "center" } }, more, src,
-      h("span", { class: "lbl" }, ko ? "자동 번역" : "번역은 다음 수집 때 채워져요")), orig);
+    if (sum.length) k.body.append(h("ul", { class: "pf-sum" }, sum.map((x) => h("li", {}, x))));
+    k.body.append(txt, h("div", { class: "pf-links", style: { marginTop: "4px", alignItems: "center" } }, sum.length ? more : null, src,
+      h("span", { class: "lbl" }, ko ? "자동 번역 · 요약은 번역문에서 핵심 문장을 골라 만들었어요" : "번역은 다음 수집 때 채워져요")), orig);
   } else k.body.append(h("p", { class: "lbl" }, "사업 설명을 아직 받지 못했어요. 하루 120종목씩 채워져요."));
   k.body.append(h("div", { class: "pf-grid" },
     kv("업종", p?.ind || r.s), kv("직원 수", isNum(p?.emp) ? `${fmt(p.emp)}명` : null), kv("본사", p?.hq),
@@ -1602,7 +1636,15 @@ function colBars(labels, vals, fmtF) {
 }
 function companyTab(v, r, fin) {
   const us_ = isUS(r);
-  if (!fin || !fin.q) return v.append(h("div", { class: "card empty" }, us_ ? "아직 실적을 받지 못한 종목이에요. 미국 실적은 하루 120종목씩 채워져요." : "실적 데이터가 없어요."));
+  if (!fin || !fin.q) {
+    const kv = [["PER", r.per, "배"], ["PBR", r.pbr, "배"], ["배당수익률", r.div, "%"]].filter(([, x]) => isNum(x));
+    const kc = card("실적", us_ ? "Yahoo Finance" : "OpenDART");
+    return v.append(kc.el), kc.body.append(
+      h("p", { class: "hint", style: { margin: "0 0 10px" } }, us_ ? "아직 실적을 받지 못한 종목이에요. 미국 실적은 하루에 나눠 받아서 며칠 안에 채워져요."
+        : "DART 재무 API에 분기 실적이 없는 종목이에요. 인프라 펀드·투자회사, 기업인수목적회사(스팩), 상장 직후라 아직 정기보고서를 내지 않은 회사가 여기에 해당해요. 다음 정기보고서가 나오면 자동으로 채워져요."),
+      kv.length ? h("div", { class: "kv4" }, kv.map(([k, x, u]) => h("div", {}, h("div", { class: "lbl" }, `${k} (거래소)`), h("b", { class: "num" }, `${fmt(x, 2)}${u}`)))) : null);
+  }
+  if (fin.irregular) v.append(h("p", { class: "hint", style: { margin: "0 0 12px" } }, "결산 주기가 달력 분기와 달라(리츠·인프라 등) 분기로 나누지 않고 보고서 기간 금액을 그대로 보여줘요. '반기'와 '사업' 보고서는 기간 길이가 달라 서로 바로 비교하면 안 돼요."));
   const s = fin.score || {}, m = fin.m || {}, peer = fin.peer || {}, val = fin.val || {};
   // 1) 한눈에 보기
   if (fin.score) {
@@ -1617,7 +1659,7 @@ function companyTab(v, r, fin) {
         h("p", { class: "hint" }, `${fin.asof || fin.q[fin.q.length - 1]} 실적 · 최근 4분기 합계 기준. 점수는 비교용 참고치예요.`))));
   }
   // 2) 실적 흐름
-  const mode = UI.get("fin.mode", "분기");
+  const mode = fin.irregular ? "분기" : UI.get("fin.mode", "분기");
   const idx = fin.q.map((_, i) => i).filter((i) => isNum(fin.rev?.[i]) || isNum(fin.op?.[i]));
   let labels = idx.map((i) => fin.q[i]), rev = idx.map((i) => fin.rev?.[i]), op = idx.map((i) => fin.op?.[i]);
   if (mode === "연간") {

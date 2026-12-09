@@ -124,6 +124,34 @@ def _summarize(rows: list[dict]) -> dict[str, dict]:
     return out
 
 
+REP_LABEL = {"11013": "1분기", "11012": "반기", "11014": "3분기", "11011": "사업"}
+REP_ORDER = {"11013": 1, "11012": 2, "11014": 3, "11011": 4}
+
+
+def _by_report(cache: dict, code: str, n: int = 8) -> dict | None:
+    """결산 주기가 달력 분기와 다른 회사(리츠·인프라 등)는 분기 차감이 안 되므로, 보고서마다 그 기간 금액을 그대로 쓴다."""
+    keys = sorted((k for k in cache if code in cache[k]), key=lambda k: (int(k[:4]), REP_ORDER.get(k[5:], 9)))[-n:]
+    if not keys:
+        return None
+    row = {"q": [], "rev": [], "op": [], "ni": []}
+    for k in keys:
+        v = cache[k][code]
+        row["q"].append(f"{k[2:4]} {REP_LABEL.get(k[5:], k[5:])}")
+        for f in ("rev", "op", "ni"):
+            x = (v.get(f) or (None, None))[0]
+            row[f].append(round(x / 1e8, 1) if x is not None else None)
+    last = cache[keys[-1]][code]
+    for f in ("assets", "liab", "equity"):
+        x = (last.get(f) or (None, None))[0]
+        if x is not None:
+            row[f] = round(x / 1e8, 1)
+    row["asof"] = row["q"][-1]
+    row["irregular"] = True
+    if not any(x is not None for x in row["rev"] + row["op"] + row["ni"]) and "equity" not in row:
+        return None
+    return row
+
+
 def _periods(today: datetime) -> list[tuple[int, int]]:
     """최근 N_QUARTERS+4 분기 (연, 분기), 오래된 것부터. 3분기 보고서는 11월 중순까지 제출된다."""
     y, m = today.year, today.month
@@ -193,6 +221,9 @@ def dart_financials(stock_codes: list[str]) -> dict[str, dict]:
                 now_c = cum(code, y, q, k)
                 prev_c = cum(code, y, q - 1, k) if q > 1 else 0.0
                 v = (now_c - prev_c) if (now_c is not None and prev_c is not None) else None
+                if v is None and q in (2, 3):
+                    # 신규 상장사처럼 앞 분기 보고서가 없으면, 그 분기 3개월 금액(thstrm_amount)을 그대로 쓴다
+                    v = summaries.get((y, q), {}).get(code, {}).get(k, (None, None))[0]
                 arr.append(round(v / 1e8, 1) if v is not None else None)
         latest = {}
         for (y, q) in reversed(periods):
@@ -203,6 +234,10 @@ def dart_financials(stock_codes: list[str]) -> dict[str, dict]:
                 break
         if any(v is not None for v in rev + op):
             out[code] = {"q": qs, "rev": rev, "op": op, "ni": ni, **latest}
+        else:
+            irr = _by_report(cache, code)
+            if irr:
+                out[code] = irr
     write_json("_dart_fin.json", {"date": today.strftime("%Y%m%d"), "data": out})
     log(f"DART 실적: {len(out)}개사")
     return out

@@ -128,6 +128,18 @@ FIN_BATCH = 120          # 하루에 새로 받는 종목 수 (나머지는 캐�
 ROWS = {"rev": ["Total Revenue", "Operating Revenue"], "op": ["Operating Income", "Total Operating Income As Reported"],
         "ni": ["Net Income", "Net Income Common Stockholders"], "eps": ["Diluted EPS", "Basic EPS"]}
 EQUITY = ["Stockholders Equity", "Common Stock Equity", "Total Equity Gross Minority Interest"]
+LIAB = ["Total Liabilities Net Minority Interest", "Total Liabilities"]
+INFO_BATCH = 250         # 주식수·밸류가 비어 있는 종목은 하루 이만큼 추가로 채운다 (info 한 번만 호출)
+
+
+def _info(ticker: str) -> dict:
+    """주식수·PER·PBR·배당 등 (분기 EPS 가 비어 있는 종목이 많아 PER·PBR·시총 계산에 쓴다)."""
+    import yfinance as yf
+
+    i = yf.Ticker(ticker).info or {}
+    out = {"sh": i.get("sharesOutstanding") or i.get("impliedSharesOutstanding"), "tpe": i.get("trailingPE"), "fpe": i.get("forwardPE"),
+           "pb": i.get("priceToBook"), "teps": i.get("trailingEps"), "dy": i.get("dividendYield"), "de": i.get("debtToEquity")}
+    return {k: (round(float(v), 4) if isinstance(v, (int, float)) else v) for k, v in out.items() if v is not None}
 
 
 def _one(ticker: str) -> dict | None:
@@ -149,11 +161,16 @@ def _one(ticker: str) -> dict | None:
         row[k] = vals
     try:
         bs = tk.quarterly_balance_sheet
-        name = next((n for n in EQUITY if bs is not None and n in bs.index), None)
-        if name:
-            v = bs.loc[name].dropna()
-            if len(v):
-                row["equity"] = round(float(v.sort_index().iloc[-1]) / 1e6, 1)
+        for key, names in (("equity", EQUITY), ("liab", LIAB)):
+            name = next((n for n in names if bs is not None and n in bs.index), None)
+            if name:
+                v = bs.loc[name].dropna()
+                if len(v):
+                    row[key] = round(float(v.sort_index().iloc[-1]) / 1e6, 1)
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        row["info"] = _info(ticker)
     except Exception:  # noqa: BLE001
         pass
     return row
@@ -182,6 +199,19 @@ def us_financials(tickers: list[str]) -> dict[str, dict]:
                 log(f"  야후 실적 호출 제한 → 오늘은 여기까지 ({ok}개 받음)")
                 break
         time.sleep(0.6)
+    # 주식수(info)가 없는 종목은 info 만 따로 빠르게 채운다
+    filled = 0
+    for t in [t for t in tickers if cache.get(t, {}).get("rev") and not cache[t].get("info", {}).get("sh")][:INFO_BATCH]:
+        try:
+            cache[t]["info"] = _info(t)
+            filled += 1
+        except Exception as e:  # noqa: BLE001
+            if "Rate" in type(e).__name__ or "Too Many" in str(e):
+                log(f"  야후 info 호출 제한 → 오늘은 여기까지 ({filled}개)")
+                break
+        time.sleep(0.4)
+    if filled:
+        log(f"미국 주식수·밸류 보충: {filled}개")
     write_json("_us_fin.json", {"date": today, "data": cache})
     have = {t: v for t, v in cache.items() if v.get("rev")}
     log(f"미국 실적: 오늘 {ok}개 갱신 (실패 {fail}), 보유 {len(have)}개")
@@ -194,18 +224,33 @@ def valuation(fin: dict, price: float | None) -> dict:
         return {}
     eps4 = [x for x in fin.get("eps", [])[-4:] if x is not None]
     ni4 = [x for x in fin.get("ni", [])[-4:] if x is not None]
+    info = fin.get("info") or {}
+    sh = info.get("sh") / 1e6 if info.get("sh") else None      # 백만 주
     out = {}
+    ni = sum(ni4) if len(ni4) == 4 else None
     if len(eps4) == 4 and sum(eps4) > 0:
         out["eps"] = round(sum(eps4), 2)
-        out["per"] = round(price / sum(eps4), 1)
-    if len(ni4) == 4 and fin.get("equity"):
-        ni = sum(ni4)
-        out["roe"] = round(ni / fin["equity"] * 100, 1) if fin["equity"] > 0 else None
-        if "eps" in out and out["eps"] > 0:
-            shares = ni / out["eps"]                    # 백만 주 (순이익 ÷ EPS)
-            if shares > 0:
-                out["cap"] = round(price * shares, 0)   # 백만달러
-                out["pbr"] = round(price * shares / fin["equity"], 2) if fin["equity"] > 0 else None
+    elif ni is not None and sh:
+        out["eps"] = round(ni / sh, 2)                  # 분기 EPS 가 비면 최근 4분기 순이익 ÷ 주식수
+    elif info.get("teps"):
+        out["eps"] = round(info["teps"], 2)
+    if out.get("eps", 0) > 0:
+        out["per"] = round(price / out["eps"], 1)
+    eq = fin.get("equity")
+    if ni is not None and eq:
+        out["roe"] = round(ni / eq * 100, 1) if eq > 0 else None
+    if not sh and ni is not None and out.get("eps", 0) > 0 and len(eps4) == 4:
+        sh = ni / out["eps"]
+    if sh and sh > 0:
+        out["cap"] = round(price * sh, 0)               # 백만달러
+        if eq and eq > 0:
+            out["pbr"] = round(price * sh / eq, 2)
+    if not out.get("pbr") and info.get("pb"):
+        out["pbr"] = round(info["pb"], 2)
+    if info.get("dy") is not None:
+        out["div"] = round(info["dy"] if info["dy"] > 0.5 else info["dy"] * 100, 2)   # yfinance 버전에 따라 0.012 또는 1.2
+    if fin.get("liab") is not None and eq and eq > 0:
+        out["debt"] = round(fin["liab"] / eq * 100, 1)
     return out
 
 
@@ -265,7 +310,7 @@ def build(signals, build_mod, strat=None, scorer=None) -> dict:
     stocks = build_mod.build_stocks({"close": c, "value": value, "mcap": mcap}, info, sec_map)
     for r in stocks:
         v = valuation(fin.get(r["c"]), r["p"])
-        r.update({k: v.get(k) for k in ("per", "pbr", "roe", "eps")})
+        r.update({k: v.get(k) for k in ("per", "pbr", "roe", "eps", "div")})
     regime = signals.build_regime(c, {"S&P 500": idx.get("S&P 500", {}), "나스닥": idx.get("나스닥", {})}, main="S&P 500")
     vcp = signals.build_vcp(c, value, stocks, high=px["high"].reindex(columns=tick), low=px["low"].reindex(columns=tick))
     asof = c.index[-1].strftime("%Y-%m-%d")
