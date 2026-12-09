@@ -78,6 +78,9 @@ def kr(close: pd.DataFrame, mcap: pd.DataFrame, sector_map: dict[str, str], days
     return _rrg(levels, bench)
 
 
+PEERS, LEADS = 6, 5
+
+
 def members(close: pd.DataFrame, bench: pd.Series, sector_levels: pd.DataFrame, sector_map: dict[str, str],
             caps: dict[str, float], names: dict[str, str], codes: list[str], top: int = 15) -> tuple[dict, dict]:
     """종목 순환 지도.
@@ -104,6 +107,36 @@ def members(close: pd.DataFrame, bench: pd.Series, sector_levels: pd.DataFrame, 
         topc = sorted(cols, key=lambda x: -(caps.get(x) or 0))[:top]
         page[name] = {"sec": [{**sr[x], "name": names.get(x, x), "c": x} for x in topc if x in sr],
                       "mkt": [{**mk[x], "name": names.get(x, x), "c": x} for x in topc if x in mk]}
+    # 종목 페이지 비교용: 최근 120일 일간 수익률 상관이 가장 높은 종목(시장 전체) + 같은 업종 시총 상위
+    try:
+        rr = c.pct_change(fill_method=None).iloc[-120:].clip(-0.3, 0.3)
+        ok = rr.notna().sum() >= 100
+        rr = rr.loc[:, ok]
+        z = (rr - rr.mean()) / rr.std()
+        z = z.fillna(0.0)
+        corr = (z.T @ z).to_numpy() / (len(z) - 1)
+        colsz = list(rr.columns)
+        capv = np.array([caps.get(x) or 0 for x in colsz], float)
+        big = capv >= np.nanpercentile(capv, 40)          # 비교 대상은 너무 작은 종목 제외
+        for i, code in enumerate(colsz):
+            if code not in per:
+                continue
+            cr = corr[i].copy()
+            cr[i] = -9
+            cr[~big] = -9
+            order = np.argsort(-cr)[:PEERS]
+            peers = [{"c": colsz[j], "corr": round(float(cr[j]), 2)} for j in order if cr[j] > 0.3]
+            sname = per[code].get("sname")
+            lead = []
+            if sname:
+                same = [x for x in sec.index[sec == sname] if x != code]
+                lead = sorted(same, key=lambda x: -(caps.get(x) or 0))[:LEADS]
+            ids = list(dict.fromkeys([p_["c"] for p_ in peers] + lead))
+            per[code]["peers"] = peers
+            per[code]["leads"] = lead
+            per[code]["cmp"] = {x: {**per[x]["mkt"], "n": names.get(x, x)} for x in ids if x in per and "mkt" in per[x]}
+    except Exception:  # noqa: BLE001
+        pass
     return {"asof": c.index[-1].strftime("%Y-%m-%d"), "top": top, "sectors": page}, per
 
 
@@ -115,3 +148,35 @@ def us(close: pd.DataFrame, etfs: dict[str, str], bench: str = "SPY") -> dict:
     c = close[have + [bench]].dropna(how="all").ffill().iloc[-261:]
     levels = c[have].rename(columns=etfs)
     return _rrg(levels, c[bench])
+
+
+def similar(close: pd.DataFrame, codes: list[str], cand: list[str], k: int = 8, days: int = 250, min_obs: int = 180) -> dict[str, list]:
+    """닮은 종목: 최근 1년 일간 수익률 상관계수가 가장 높은 종목 k개 (후보는 거래대금이 충분한 종목만).
+    업종 분류보다 실제로 같이 움직이는 경쟁사·밸류체인을 잘 잡는다."""
+    r = close.reindex(columns=[c for c in close.columns if c in set(codes) | set(cand)]).iloc[-(days + 1):].pct_change(fill_method=None).iloc[1:]
+    r = r.clip(-0.3, 0.3)
+    ok = r.notna().sum() >= min_obs
+    r = r.loc[:, ok]
+    z = (r - r.mean()) / r.std(ddof=0)
+    z = z.fillna(0.0)
+    cols = list(z.columns)
+    Z = z.to_numpy()
+    n = np.maximum((r.notna().astype(float).T @ r.notna().astype(float)).to_numpy(), 1)
+    C = (Z.T @ Z) / n
+    ci = [i for i, c in enumerate(cols) if c in set(cand)]
+    out = {}
+    for i, c in enumerate(cols):
+        if c not in set(codes):
+            continue
+        row = C[i, ci]
+        order = np.argsort(-row)
+        res = []
+        for j in order:
+            p = cols[ci[j]]
+            if p == c:
+                continue
+            res.append([p, round(float(row[j]), 2)])
+            if len(res) >= k:
+                break
+        out[c] = res
+    return out

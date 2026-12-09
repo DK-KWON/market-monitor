@@ -318,9 +318,16 @@ def build(signals, build_mod, strat=None, scorer=None) -> dict:
     panel = {"close": c, "open": px["open"].reindex(columns=tick), "high": px["high"].reindex(columns=tick),
              "low": px["low"].reindex(columns=tick), "value": value, "mcap": mcap}
     charts = signals.build_charts(panel, c, tick)
+    try:
+        sim = rotation.similar(c, tick, tick)
+    except Exception as e:  # noqa: BLE001
+        log(f"미국 닮은 종목 실패: {e}")
+        sim = {}
     for t, row in charts.items():
         if t in rot_per:
             row["rrg"] = rot_per[t]
+        if t in sim:
+            row["peers"] = [{"c": pc, "r": rr, **({"q": rot_per[pc]["mkt"]} if "mkt" in rot_per.get(pc, {}) else {})} for pc, rr in sim[t]]
     arch = signals.build_charts(panel, c, tick, part="arch")
     for row in list(charts.values()) + list(arch.values()):
         if row.get("a"):

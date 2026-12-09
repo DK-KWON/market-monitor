@@ -215,6 +215,12 @@ def run_daily(today: str):
         write_json("rotation_stocks.json", rot_page)
     except Exception as e:  # noqa: BLE001
         log(f"종목 순환 실패: {e}")
+    sim = {}
+    try:
+        sim = rotation.similar(clean["close"], [r["c"] for r in stocks], [r["c"] for r in stocks if (r.get("val20") or 0) >= MIN_VAL20])
+        log(f"닮은 종목: {len(sim)}종목")
+    except Exception as e:  # noqa: BLE001
+        log(f"닮은 종목 실패: {e}")
     try:
         import detect
         f_ = (adj / panel["close"]).reindex(columns=keep)
@@ -277,6 +283,8 @@ def run_daily(today: str):
             row["short"] = short_per[code]
         if code in rot_per:
             row["rrg"] = rot_per[code]
+        if code in sim:
+            row["peers"] = [{"c": pc, "r": rr, **({"q": rot_per[pc]["mkt"]} if "mkt" in rot_per.get(pc, {}) else {})} for pc, rr in sim[code]]
     try:
         prof = profiles.kr_profiles([r["c"] for r in stocks])
         reps = read_json("_profile_kr_reports.json", {})

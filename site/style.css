@@ -519,3 +519,4 @@ a.chk-row:hover { text-decoration: none; }
 .toast { display: grid; gap: 2px; padding: 10px 14px; border-radius: 12px; background: var(--surface); color: var(--text); text-decoration: none; font-size: 13px; box-shadow: 0 6px 24px rgba(0,0,0,.14); border-left: 4px solid var(--ok); }
 .toast.det-risk { border-left-color: var(--up); }
 .toast span { color: var(--text-2); font-size: 12px; }
+.cmp-sum { list-style: none; margin: 0 0 12px; padding: 10px 14px; border-radius: 12px; background: var(--chip); display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 4px 20px; font-size: 13.5px; }

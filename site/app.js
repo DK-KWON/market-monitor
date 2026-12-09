@@ -1367,7 +1367,7 @@ function flowCard(flow) {
 }
 
 /* ───────── 종목 ───────── */
-const STOCK_TABS = ["차트", "기업 정보", "그때 샀다면", "매수 계산", "메모"];
+const STOCK_TABS = ["차트", "기업 정보", "비교", "그때 샀다면", "매수 계산", "메모"];
 /** 과거 + 최근 봉 데이터를 날짜 기준으로 이어 붙인다 */
 function joinBars(arch, recent) {
   if (!arch || !arch.d?.length) return recent;
@@ -1382,6 +1382,7 @@ function joinBars(arch, recent) {
   out.short = recent.short;
   out.profile = recent.profile;
   out.rrg = recent.rrg;
+  out.peers = recent.peers;
   return out;
 }
 async function loadBars(code) {
@@ -1432,9 +1433,70 @@ async function renderStock(v, params) {
     const ec = await stockEventsCard(r); if (ec) { ec.style.marginBottom = "16px"; v.append(ec); }
     return companyTab(v, r, data.fin);
   }
+  if (tab === "비교") return compareTab(v, r, data);
   if (tab === "그때 샀다면") return thenTab(v, r, data);
   if (tab === "매수 계산") return positionSizer(v, r, data);
   return memoTab(v, r);
+}
+
+/** 종목 페이지 '비교' 탭: 닮은 종목(1년 주가 상관) · 업종 대표(시총 상위)와 순환 지도 + 지표 비교 */
+async function compareTab(v, r, data) {
+  const us_ = isUS(r), market = us_ ? "us" : "kr";
+  const [{ by }, rs] = await Promise.all([allStocks(), get(us_ ? "us_rotation_stocks.json" : "rotation_stocks.json")]);
+  const own = data.rrg || {};
+  const sname = own.sname || r.s;
+  const peers = data.peers || [];
+  const groups = [peers.length ? "닮은 종목" : null, rs?.sectors?.[sname] ? "업종 대표" : null].filter(Boolean);
+  if (!groups.length) return v.append(h("div", { class: "card empty" }, "비교 데이터가 아직 없어요. 다음 장 마감 수집 뒤 채워져요."));
+  const g = groups.includes(UI.get("cmp.g")) ? UI.get("cmp.g") : groups[0];
+  const mode = g === "닮은 종목" ? "시장" : UI.get("rrg.vs", "업종");
+  const key = mode === "업종" ? "sec" : "mkt";
+  const corr = Object.fromEntries(peers.map((p) => [p.c, p.r]));
+  let mapRows;
+  if (g === "닮은 종목") {
+    mapRows = [own.mkt ? { ...own.mkt, name: r.n, c: r.c } : null, ...peers.filter((p) => p.q).map((p) => ({ ...p.q, name: by[p.c]?.n || p.c, c: p.c }))].filter(Boolean);
+  } else {
+    mapRows = [...(rs.sectors[sname][key] || [])];
+    if (own[key] && !mapRows.some((x) => x.c === r.c)) mapRows.push({ ...own[key], name: r.n, c: r.c });
+  }
+  const codes = g === "닮은 종목" ? [r.c, ...peers.map((p) => p.c)] : [...new Set([...mapRows.map((x) => x.c), r.c])];
+  const quad = Object.fromEntries(mapRows.map((x) => [x.c, x.quad]));
+  const rows = codes.map((c) => by[c] && { ...by[c], corr: corr[c], quad: quad[c], self: c === r.c }).filter(Boolean);
+  const vsName = mode === "업종" ? `${sname} 업종` : us_ ? "S&P 500" : "시장";
+  const head = h("div", { style: { display: "flex", gap: "10px", flexWrap: "wrap", marginBottom: "10px" } },
+    seg(groups, g, (x) => { UI.set("cmp.g", x); route(); }),
+    g === "업종 대표" ? seg(["업종", "시장"], mode, (x) => { UI.set("rrg.vs", x); route(); }) : h("span", { class: "lbl", style: { alignSelf: "center" } }, "닮은 종목은 업종이 섞여 있어 시장 대비로만 그려요"));
+  // 비교군 중앙값 대비 요약
+  const others = rows.filter((x) => !x.self);
+  const med = (k) => { const a = others.map((x) => x[k]).filter(isNum).sort((p, q) => p - q); return a.length ? a[Math.floor(a.length / 2)] : null; };
+  const me = rows.find((x) => x.self) || r;
+  const diff = (k, lab, unit = "%p") => { const m = med(k); return isNum(me[k]) && isNum(m) ? h("li", {}, `${lab} `, h("b", { class: `num ${sgn(me[k] - m)}` }, `${me[k] - m > 0 ? "+" : ""}${fmt(me[k] - m, 1)}${unit}`), h("span", { class: "lbl" }, ` (이 종목 ${fmt(me[k], 1)} · 비교군 중앙값 ${fmt(m, 1)})`)) : null; };
+  const val = (k, lab) => { const m = med(k); return isNum(me[k]) && isNum(m) ? h("li", {}, `${lab} `, h("b", {}, `${fmt(me[k], 1)}배`), h("span", { class: "lbl" }, ` · 비교군 중앙값 ${fmt(m, 1)}배 → ${me[k] > m * 1.2 ? "비싼 편" : me[k] < m * 0.8 ? "싼 편" : "비슷"}`)) : null; };
+  const sum = card(g === "닮은 종목" ? "닮은 종목과 비교" : `${sname} 대표 기업과 비교`, g === "닮은 종목" ? "최근 1년 주가 상관계수 상위 8종목" : `시총 상위 ${rs?.top || 15}종목`);
+  sum.body.append(
+    h("p", { class: "lbl", style: { margin: "0 0 8px" } }, g === "닮은 종목"
+      ? `업종 분류(${sname})는 넓어서, 지난 1년 동안 하루하루 주가가 가장 비슷하게 움직인 종목을 골랐어요. 경쟁사·같은 밸류체인·같은 테마가 주로 잡혀요. 상관계수 1에 가까울수록 같이 움직여요.`
+      : `같은 WICS 업종(${sname})의 시가총액 상위 기업이에요. 업종의 대표 선수들 사이에서 이 종목이 어디쯤인지 봐요.`),
+    h("ul", { class: "cmp-sum" }, diff("r1m", "1개월 수익률"), diff("r3m", "3개월 수익률"), diff("r1y", "1년 수익률"), diff("rs", "RS", ""), val("per", "PER"), val("pbr", "PBR")),
+    table(rows, [
+      { k: "n", t: "종목", l: true, f: (x) => h("a", { href: `#stock?c=${x.c}&t=비교`, style: x.self ? { fontWeight: 800 } : null }, x.self ? `▶ ${x.n}` : x.n) },
+      ...(g === "닮은 종목" ? [{ k: "corr", t: "상관", f: (x) => (x.self ? "–" : fmt(x.corr, 2)) }] : []),
+      { k: "quad", t: `순환 (${vsName} 대비)`, l: true, f: (x) => (x.quad ? h("span", { class: "pill", style: { background: `color-mix(in srgb, var(${QUADS[x.quad]?.[0]}) 18%, transparent)` } }, x.quad) : "–") },
+      pctCol("r1m", "1개월"), pctCol("r3m", "3개월"), pctCol("r1y", "1년"),
+      { k: "rs", t: "RS", f: (x) => rsBadge(x.rs) }, pctCol("hi52", "52주 고점비"),
+      { k: "per", t: "PER", f: (x) => (isNum(x.per) && x.per > 0 ? fmt(x.per, 1) : "–") }, { k: "pbr", t: "PBR", f: (x) => (isNum(x.pbr) ? fmt(x.pbr, 2) : "–") },
+      { k: "cap", t: "시총", f: (x) => capFmt(x) }], { sortKey: g === "닮은 종목" ? null : "cap" }));
+  v.append(sum.el);
+  if (mapRows.length >= 2) {
+    const mc = rotationCard({ asof: rs?.asof || "", rows: mapRows }, market, {
+      title: "순환 지도", vs: vsName, what: "종목", focus: r.c, height: 440, robust: true, head,
+      sub: `${vsName} 대비 · 주간 · 꼬리 ${mapRows[0].tail.length}주${rs?.asof ? ` · 기준일 ${rs.asof}` : ""}`,
+      hint: `가로 = ${vsName} 대비 상대강도, 세로 = 그 강도가 좋아지는 속도. 굵은 테두리 점이 이 종목이에요. ` +
+        (g === "닮은 종목" ? "같이 움직이는 종목들보다 오른쪽 위에 있으면 무리 안에서 앞서가는 중이고, 왼쪽 아래면 뒤처지는 중이에요." : "업종 대표들 사이에서 지금 누가 주도하는지 봐요."),
+    });
+    mc.style.marginTop = "16px";
+    v.append(mc);
+  } else v.prepend(head);
 }
 
 /* 차트 탭: 봉 차트 + 매수 전 체크리스트 + 주요 지표 */
@@ -1503,11 +1565,6 @@ async function stockChartTab(v, r, data) {
   const left = h("div", { class: "col-stack" }, chartCard);
   v.append(h("div", { class: "two" }, left, aside));
   stageCard(r, data).then((el) => { el.classList.add("wide"); left.append(el); }).catch(() => {});   // 차트 아래 넓은 칸에 (오른쪽 칸이 너무 길어지지 않게)
-  if (data.rrg?.sname || data.rrg?.mkt) {
-    const slot = h("div", { class: "grid", style: { marginTop: "16px" } });
-    v.append(slot);
-    memberRotationCard(isUS(r) ? "us" : "kr", data.rrg.sname || r.s, r.c, { ...data.rrg, name: r.n }).then((el) => el && slot.replaceChildren(el)).catch(() => {});
-  }
   if (data.flow?.d?.length) v.append(flowCard(data.flow));
   if (data.short?.d?.length) v.append(shortCard(data.short));
 }
