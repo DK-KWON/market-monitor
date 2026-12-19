@@ -290,6 +290,8 @@ function paintAllLive() {
 function paintLiveStock(el) {
   const q = (LIVE?.items || []).find((x) => x.kind === "stock" && x.key === el.dataset.liveCode);
   if (!q || !isNum(q.value) || !q.value) return;
+  // 장중이거나 마감 직후(오늘 데이터 수집 전)에만 실시간 값으로 덮어씀. 그 밖(주말·밤·장 전)에는 KRX 공식 종가를 그대로 둬서 차트 종가와 맞춤
+  if (!liveDay(q)) return;
   const v = el.querySelector(".lv"), c = el.querySelector(".lc"), b = el.querySelector(".lbadge");
   if (el.dataset.fmt === "head") {
     v.textContent = `${fmt(q.value)}원`;
