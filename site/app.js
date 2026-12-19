@@ -1183,9 +1183,10 @@ const QUADS = { 선도: ["--q1", "시장보다 강하고 더 강해지는 중"],
 function rotationCard(rot, market = "kr", opts = {}) {
   const vs = opts.vs || "시장";
   const k = card(opts.title || "업종 순환 지도", opts.sub || `상대강도 · 주간 · 꼬리 ${rot.rows[0]?.tail.length || 8}주 · 기준일 ${rot.asof}`);
+  k.el.classList.add("rrg-card");
   const el = h("div", { class: "chart rrg", style: { height: `${opts.height || 460}px` } });
   const legend = h("div", { class: "rrg-legend" }, Object.entries(QUADS).map(([q, [v, d]]) =>
-    h("span", {}, h("i", { style: { background: `var(${v})` } }), h("b", {}, q), ` ${d.replace("시장", vs)}`)));
+    h("span", {}, h("i", { style: { background: `var(${v})` } }), h("b", {}, q), h("span", { class: "d" }, ` ${d.replace("시장", vs)}`))));
   k.body.append(opts.head || "", legend, el,
     h("p", { class: "hint" }, opts.hint || "가로 = 시장 대비 상대강도(100 오른쪽이 시장보다 강함), 세로 = 그 강도가 좋아지는 속도(100 위가 강해지는 중). 업종은 보통 개선 → 선도 → 약화 → 후퇴 순서로 시계 방향을 따라 돌아요. 점 = 이번 주, 선 = 지난 주들."));
   const isFocus = (r) => opts.focus && r.c === opts.focus;
