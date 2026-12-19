@@ -520,7 +520,7 @@ function marketMapCard(key, secTitle, secItems, secSub, rows, onPick) {
     name: s, value: list.reduce((a, r) => a + r.cap, 0),
     children: list.map((r) => {
       const t = Math.min(Math.abs(r[k]) / MAP_SCALE[k], 1) * 0.75 + 0.12;
-      return { name: r.n, value: r.cap, c: r.c, v: r[k], s, big: r.cap / tot > 0.006,
+      return { name: r.n, value: r.cap, c: r.c, v: r[k], s, big: r.cap / tot > 0.025,
         itemStyle: { color: colOf(r[k]) }, label: { color: t > 0.55 ? "#fff" : txt } };
     }),
   }));
@@ -535,9 +535,9 @@ function marketMapCard(key, secTitle, secItems, secSub, rows, onPick) {
         formatter: (p) => (p.data?.c ? `${p.data.name} · ${p.data.s}<br>${per} ${pct(p.data.v)}` : `${p.name}`) },
       series: [{
         type: "treemap", roam: false, nodeClick: false, breadcrumb: { show: false }, top: 0, left: 0, right: 0, bottom: 0, data,
-        label: { show: true, overflow: "truncate", fontSize: 11, lineHeight: 14,
+        label: { show: true, overflow: "truncate", ellipsis: "", fontSize: 11, lineHeight: 14,
           formatter: (p) => (p.data?.big ? `${p.name}\n${pct(p.data.v, 1)}` : "") },
-        upperLabel: { show: true, height: 16, color: css("--text-2"), fontSize: 11, overflow: "truncate" },
+        upperLabel: { show: true, height: 16, color: css("--text-2"), fontSize: 11, overflow: "truncate", ellipsis: "", formatter: (p) => p.name },
         levels: [
           { itemStyle: { borderWidth: 0, gapWidth: 3, borderColor: surf } },
           { color: [surf], itemStyle: { borderColor: css("--line"), borderWidth: 1, gapWidth: 1 } },
