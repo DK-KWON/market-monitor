@@ -532,20 +532,18 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 }
 
 @media (max-width: 640px) {
-  /* 글씨: 본문 15px, 보조 글씨 최소 12px */
-  body { font-size: 15px; }
-  .lbl, .hint, .legend, .card-h .src, .funnel { font-size: 12.5px; }
-  .code, .routine .rt-when, .sc-style, .fact .fs, .ml-group { font-size: 12px; }
-  .nm-cell span { font-size: 11.5px; }
-  .cols span, .qlabels span { font-size: 10.5px; letter-spacing: 0; }
-  .tile .badge, .feed-m .pill, .live-badge { font-size: 11px; }
-  .rt-list li, .routine .rt-list li, .ev-list li, .chk-row, .stat { font-size: 14.5px; }
-  .routine .rt-k, .rt-k { font-size: 12.5px; }
-  .card-h b, .rail h2 { font-size: 16.5px; }
-  .page-head h1 { font-size: 23px; }
-  .page-sub { font-size: 13.5px; }
-  .tile .v { font-size: 21px; }
-  .btm a { font-size: 12px; }
+  /* 글씨: 본문 14px로 되돌리고 보조 글씨 12px, 제목은 작게 */
+  body { font-size: 14px; }
+  .lbl, .hint, .legend, .card-h .src, .funnel, .code, .routine .rt-when, .sc-style, .fact .fs, .ml-group { font-size: 12px; }
+  .nm-cell span { font-size: 11px; }
+  .cols span, .qlabels span { font-size: 10px; letter-spacing: 0; }
+  .tile .badge, .feed-m .pill, .live-badge { font-size: 10.5px; }
+  .rt-list li, .routine .rt-list li, .ev-list li, .chk-row, .stat { font-size: 13.5px; }
+  .routine .rt-k, .rt-k { font-size: 12px; }
+  .card-h b, .rail h2 { font-size: 15px; }
+  .page-head h1 { font-size: 20px; }
+  .page-sub { font-size: 12.5px; }
+  .btm a { font-size: 11px; }
   /* iOS 사파리는 16px 미만 입력칸을 누르면 화면을 확대함 → 입력칸 16px */
   input, select, textarea, .gsearch input, .note-in { font-size: 16px; }
 
@@ -554,27 +552,27 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
   .top-in { gap: 10px; padding-top: 8px; padding-bottom: 10px; }
 
   /* 카드 여백 줄여 글씨 들어갈 폭 확보 */
-  .card, .rail .card { padding: 16px; }
-  .card.hero { padding: 16px !important; }
+  .card, .rail .card { padding: 14px; border-radius: 14px; }
+  .card.hero { padding: 14px !important; }
   .read { padding: 18px 16px; }
 
   /* 홈: 시장 카드(국면·지수·차트)를 먼저, 루틴·관심 종목은 그 아래 */
   .home-grid > .rail { order: 0; }
 
   /* 누르는 곳 최소 40px */
-  .ghost, .btn { min-height: 40px; }
+  .ghost, .btn { min-height: 38px; }
   .ma-chips button { min-height: 36px; }
   details.opts summary { min-height: 40px; }
   .theme button { min-height: 36px; }
   .row-act .ghost { min-height: 36px; }
   .ps-pre button { min-height: 32px; padding: 4px 10px; font-size: 12.5px; }
-  .row { padding: 12px 6px; }
+  .row { padding: 7px 4px; }
 
   /* 표: 시장·업종 칸 숨기고 종목명 칸 고정, 표 높이는 화면 안에 */
   .tbl-wrap { max-height: 70vh; -webkit-overflow-scrolling: touch; }
-  table { font-size: 14px; }
-  th, td { padding: 10px 8px; }
-  th { font-size: 12.5px; }
+  table { font-size: 13px; }
+  th, td { padding: 8px 7px; }
+  th { font-size: 11.5px; }
   th[data-k="m"], td[data-k="m"], th[data-k="s"], td[data-k="s"] { display: none; }
   th[data-k="n"], td[data-k="n"] { position: sticky; left: 0; background: var(--surface); z-index: 1; box-shadow: 1px 0 0 var(--line); }
   th[data-k="n"] { z-index: 2; }
@@ -586,10 +584,54 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
   .scard { flex: 0 0 44%; scroll-snap-align: start; min-height: 72px; }
 
   /* 매크로 큰 차트 높이 */
-  .macro-main .chart { height: 280px !important; }
-  .ml-row { font-size: 14px; padding: 10px 12px; }
-  .ml-val, .ml-chg { font-size: 13px; }
+  .macro-main .chart { height: 230px !important; }
+  .ml-row { font-size: 13px; padding: 8px 12px; }
+  .ml-val, .ml-chg { font-size: 12px; }
 
-  /* 업종 지도 조금 더 크게 */
-  .treemap { height: 300px; }
+  /* 한눈에 보기: 카드 사이 간격·높이 줄이기 */
+  .stack, .rail { gap: 10px; }
+  .home-grid { gap: 10px; }
+  .grid { gap: 10px; }
+  main { padding-top: 10px; }
+  .page-head { margin-bottom: 10px; }
+  .card-h { margin-bottom: 8px; }
+
+  /* 시장 국면 카드: 설명 두 줄까지, 상자 세 개를 한 줄로 */
+  .hero-side { gap: 8px; }
+  .hero-side p { font-size: 13px; line-height: 1.5; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .hero.solo .hero-boxes { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+  .hero-boxes .box { padding: 7px 9px; border-radius: 10px; }
+  .hero-boxes .box b { font-size: 14px; display: block; }
+  .hero-boxes .box .lbl { font-size: 11px; }
+
+  /* 지수 타일: 낮고 촘촘하게 */
+  .tiles { gap: 8px; }
+  .tile { padding: 9px 12px; border-radius: 12px; }
+  .tile .v { font-size: 17px; margin-top: 1px; }
+  .tile .c { font-size: 12.5px; }
+
+  /* 차트·지도 높이 */
+  .ixhead .big { font-size: 20px; }
+  .index-chart { height: 220px; }
+  .stock-chart { height: 300px; }
+  .treemap { height: 220px; }
+
+  /* 시장 체력: 항목 줄 간격 줄이기 */
+  .gauge { margin: 6px 0 4px; }
+  .gauge .score { font-size: 26px; }
+  .comp-row { grid-template-columns: minmax(0, 1fr) 90px 30px; font-size: 12.5px; padding: 2px 0; }
+  .facts-mini { gap: 6px; margin-top: 8px; }
+  .facts-mini .box { padding: 7px 10px; }
+  .facts-mini .box b { font-size: 14px; }
+
+  /* 오늘의 종목·관심 종목: 한 줄짜리 행 (업종 이름 숨김) */
+  .row .nm { font-size: 13.5px; }
+  .row .rt b { font-size: 13.5px; }
+  .row .rt > span { font-size: 12px; }
+  .rank-cols .row .lbl { display: none; }
+  .row .rt { display: flex; gap: 8px; align-items: baseline; justify-content: flex-end; }
+  .row .rt b { display: inline; }
+
+  /* 루틴·탐지기 목록 간격 */
+  .routine .rt-list li { padding: 6px 0; }
 }
