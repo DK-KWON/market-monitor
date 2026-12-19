@@ -171,10 +171,10 @@ function table(rows, cols, { sortKey = null, desc = true, limit = 300, onRow = n
       return dir ? y - x : x - y;
     }) : rows;
     wrap.replaceChildren(h("table", {},
-      h("thead", {}, h("tr", {}, cols.map((c) => h("th", { class: c.l ? "l" : null, onclick: () => { dir = key === c.k ? !dir : true; key = c.k; draw(); } },
+      h("thead", {}, h("tr", {}, cols.map((c) => h("th", { class: c.l ? "l" : null, "data-k": c.k, onclick: () => { dir = key === c.k ? !dir : true; key = c.k; draw(); } },
         c.t, key === c.k ? (dir ? " ↓" : " ↑") : "")))),
       h("tbody", {}, sorted.slice(0, limit).map((r) => h("tr", { class: onRow ? "click" : null, onclick: onRow ? () => onRow(r) : null },
-        cols.map((c) => h("td", { class: [c.l ? "l" : "", c.cls ? c.cls(r) : ""].join(" ").trim() || null, style: c.bg ? { background: c.bg(r) } : null },
+        cols.map((c) => h("td", { class: [c.l ? "l" : "", c.cls ? c.cls(r) : ""].join(" ").trim() || null, "data-k": c.k, style: c.bg ? { background: c.bg(r) } : null },
           c.f ? c.f(r) : (r[c.k] ?? "–"))))))));
   };
   draw();
@@ -877,7 +877,7 @@ async function renderUS(v, params) {
   await heroCard(main, rg, strat, null, false);
   tiles(main, ["S&P 500", "나스닥", "다우", "러셀 2000"].map((k) => ({ name: k, s: m.index[k] })));
   indexPanel(main, m.index, { key: "us", src: `Yahoo Finance · 기준일 ${m.asof} · 거래량 백만주`, scale: 1e6, unit: "백만주", volLabel: "거래량" });
-  const g = h("div", { class: "grid", style: { gridTemplateColumns: "minmax(0,1fr) minmax(0,1.4fr)" } });
+  const g = h("div", { class: "grid g2x", style: { gridTemplateColumns: "minmax(0,1fr) minmax(0,1.4fr)" } });
   if (rg && isNum(rg.score)) g.append(healthCard(rg, "S&P 500 · 나스닥 100"));
   // 섹터 지도: 섹터별 종목 시총 합으로 크기
   const rows = st?.rows || [];
