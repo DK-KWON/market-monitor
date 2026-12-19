@@ -22,6 +22,7 @@
 | 종목 | 국내·미국 종목 봉 차트(이동평균 5~200 선택), 추세선·수평선 그리기(브라우저에 저장), 밸류·분기 실적·재무 |
 | 미국 | S&P 500·나스닥·다우·러셀 봉 차트, 미국 시장 국면, 섹터 ETF, S&P 500 + 나스닥 100 RS |
 | 매크로 | 기준금리·국고채·환율(ECOS), 미 국채·VIX·S&P·나스닥·WTI(FRED) |
+| 일정 | 매크로 페이지 위 · 홈 오른쪽: 앞으로 30일 경제·시장 일정 (미국 FRED 발표 일정, 국내는 규칙 계산 + `collector/econ_calendar.py` 의 `KR_MANUAL`) |
 
 ## 폴더
 
@@ -32,6 +33,7 @@ collector/   파이썬 수집기 (run.py 가 진입점)
   signals.py   수정주가 보정, 보통주 필터, 시장 국면, VCP, 종목 차트
   fundamentals.py  KRX 밸류 + OpenDART 분기 실적·재무
   us.py        미국: Yahoo Finance 가격·실적
+  econ_calendar.py  경제·시장 일정 (FRED 발표 일정 + 국내 규칙 계산)
   demo.py      가짜 데이터 (미리보기용)
 site/        정적 사이트 (index.html, app.js, style.css, config.js)
 worker/      Cloudflare Worker (실시간 시세 중계)

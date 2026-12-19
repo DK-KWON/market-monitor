@@ -1,6 +1,8 @@
 """API 키 없이 사이트를 미리 보기 위한 가짜 데이터. 모든 값은 무작위로 만든 예시다."""
 from __future__ import annotations
 
+from datetime import timedelta
+
 import numpy as np
 import pandas as pd
 
@@ -114,6 +116,13 @@ def run(n_stocks: int = 600, days: int = 300, seed: int = 7):
         write_json(f"charts/{code}.json", row)
     _demo_us(rng, signals, build, d3, walk)
     write_json("vcp.json", vcp)
+    import econ_calendar
+    today = now_kst().date()
+    demo_us = [{"d": (today + timedelta(days=k)).isoformat(), "t": t, "name": n, "region": "미국", "imp": i, "src": "데모",
+                "prev": {"v": pv, "d": "2026-11-01", "unit": u} if pv is not None else None}
+               for k, t, n, i, pv, u in ((2, "22:30", "CPI", 3, 2.7, "%"), (5, "04:00", "FOMC 금리 결정", 3, 3.75, "%"), (9, "22:30", "PPI", 2, None, ""))]
+    write_json("calendar.json", {"asof": now_kst().strftime("%Y-%m-%d %H:%M"), "days": 30,
+                                 "events": sorted(demo_us + econ_calendar.kr_events(today, today + timedelta(days=30)), key=lambda x: (x["d"], x["t"]))})
     write_json("meta.json", {"generated": now_kst().strftime("%Y-%m-%d %H:%M"), "slot": "demo", "demo": True})
     print(f"데모 데이터 생성 완료: {len(stocks)}종목, {len(sector['rows'])}섹터")
 

@@ -491,6 +491,68 @@ function treemapCard(title, items, sub, onPick) {
   }
   return h("section", { class: "card" }, h("div", { class: "card-h" }, h("b", {}, title), h("span", { class: "src" }, sub)), el);
 }
+/** 지도 카드: 업종 ↔ 종목 (finviz 지도처럼 업종 칸 안에 종목 타일). 종목 모드는 시총 상위 200개, 기간 1일·1주·1개월 */
+const MAP_P = { "1일": "r1d", "1주": "r1w", "1개월": "r1m" };
+const MAP_SCALE = { r1d: 3, r1w: 6, r1m: 12 };     // 이만큼 움직이면 가장 진한 색
+function mixHex(a, b, t) {
+  const p = (x) => [1, 3, 5].map((i) => parseInt(x.slice(i, i + 2), 16));
+  if (!/^#[0-9a-f]{6}$/i.test(a) || !/^#[0-9a-f]{6}$/i.test(b)) return a;
+  const [x, y] = [p(a), p(b)];
+  return `#${x.map((v, i) => Math.round(v * t + y[i] * (1 - t)).toString(16).padStart(2, "0")).join("")}`;
+}
+function marketMapCard(key, secTitle, secItems, secSub, rows, onPick) {
+  const mode = UI.get(`${key}.map`, "업종") === "종목" ? "종목" : "업종";
+  const modeTabs = h("div", { class: "tabs" }, ["업종", "종목"].map((k) => h("button", { class: k === mode ? "on" : null, onclick: () => { UI.set(`${key}.map`, k); route(); } }, k)));
+  if (mode === "업종" || !rows?.length) {
+    const c = treemapCard(secTitle, secItems, secSub, onPick);
+    if (rows?.length) c.querySelector(".card-h").append(modeTabs);
+    return c;
+  }
+  const per = MAP_P[UI.get(`${key}.mapp`)] ? UI.get(`${key}.mapp`) : "1일";
+  const k = MAP_P[per];
+  const top = rows.filter((r) => isNum(r.cap) && r.cap > 0 && isNum(r[k])).sort((a, b) => b.cap - a.cap).slice(0, 200);
+  const tot = top.reduce((s, r) => s + r.cap, 0);
+  const surf = css("--surface"), up = css("--up"), down = css("--down"), txt = css("--text");
+  const colOf = (v) => mixHex(v >= 0 ? up : down, surf, Math.min(Math.abs(v) / MAP_SCALE[k], 1) * 0.75 + 0.12);
+  const groups = {};
+  for (const r of top) (groups[r.s || "기타"] ||= []).push(r);
+  const data = Object.entries(groups).map(([s, list]) => ({
+    name: s, value: list.reduce((a, r) => a + r.cap, 0),
+    children: list.map((r) => {
+      const t = Math.min(Math.abs(r[k]) / MAP_SCALE[k], 1) * 0.75 + 0.12;
+      return { name: r.n, value: r.cap, c: r.c, v: r[k], s, big: r.cap / tot > 0.006,
+        itemStyle: { color: colOf(r[k]) }, label: { color: t > 0.55 ? "#fff" : txt } };
+    }),
+  }));
+  const el = h("div", { class: "treemap smap", role: "img", "aria-label": `종목 지도 ${per}. 시총 상위 ${top.length}개를 업종별로 묶음` });
+  const card_ = h("section", { class: "card" },
+    h("div", { class: "card-h" }, h("b", {}, "종목 지도"), h("span", { class: "src" }, `시총 상위 ${top.length} · 크기 = 시가총액 · 색 = ${per} 등락`), modeTabs),
+    h("div", { style: { marginTop: "8px" } }, seg(Object.keys(MAP_P), per, (x) => { UI.set(`${key}.mapp`, x); route(); })), el);
+  requestAnimationFrame(() => {
+    const c = mount(el, {
+      textStyle: { fontFamily: FONT },
+      tooltip: { backgroundColor: surf, borderColor: css("--line"), textStyle: { color: txt, fontSize: 12 },
+        formatter: (p) => (p.data?.c ? `${p.data.name} · ${p.data.s}<br>${per} ${pct(p.data.v)}` : `${p.name}`) },
+      series: [{
+        type: "treemap", roam: false, nodeClick: false, breadcrumb: { show: false }, top: 0, left: 0, right: 0, bottom: 0, data,
+        label: { show: true, overflow: "truncate", fontSize: 11, lineHeight: 14,
+          formatter: (p) => (p.data?.big ? `${p.name}\n${pct(p.data.v, 1)}` : "") },
+        upperLabel: { show: true, height: 16, color: css("--text-2"), fontSize: 11, overflow: "truncate" },
+        levels: [
+          { itemStyle: { borderWidth: 0, gapWidth: 3, borderColor: surf } },
+          { color: [surf], itemStyle: { borderColor: css("--line"), borderWidth: 1, gapWidth: 1 } },
+          { itemStyle: { borderColor: surf, borderWidth: 1, gapWidth: 0 } },
+        ],
+      }],
+    });
+    c.on("click", (p) => { if (p.data?.c) location.hash = `#stock?c=${p.data.c}`; });
+  });
+  return card_;
+}
+/** 오늘 종가가 52주 최고가인 종목 (finviz·네이버 신고가 목록처럼). 오늘 많이 오른 순 */
+function newHighs(rows, minCap = 0) {
+  return rows.filter((r) => isNum(r.hi52) && r.hi52 >= -0.01 && (r.cap || 0) >= minCap && isNum(r.r1d)).sort((a, b) => b.r1d - a.r1d);
+}
 /** 순위 목록 (탭) */
 function rankCard(map, key, sub) {
   const tab = map[UI.get(key)] ? UI.get(key) : Object.keys(map)[0];
@@ -507,7 +569,8 @@ function rankCard(map, key, sub) {
       h("div", { style: { display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" } }, h("b", { style: { fontSize: "16px" } }, "오늘의 종목"),
         h("div", { class: "tabs" }, Object.keys(map).map((k) => h("button", { class: k === t ? "on" : null, onclick: () => draw(k) }, k))),
         h("span", { class: "lbl", style: { marginLeft: "auto" } }, sub)),
-      h("div", { class: "rank-cols" }, h("div", {}, list.slice(0, half).map((r, i) => row(r, i))), h("div", {}, list.slice(half).map((r, i) => row(r, i + half)))));
+      list.length ? h("div", { class: "rank-cols" }, h("div", {}, list.slice(0, half).map((r, i) => row(r, i))), h("div", {}, list.slice(half).map((r, i) => row(r, i + half))))
+        : h("p", { class: "hint" }, "오늘은 해당 종목이 없어요."));
   };
   draw(tab);
   return card_;
@@ -518,6 +581,8 @@ async function rail() {
   const tab = UI.get("rail.t", "관심");
   const el = h("aside", { class: "rail", "aria-label": "시황 · 관심 종목" });
   el.append(await routineCard(), await signalDetector());
+  const cal = calendarCard(await get("calendar.json"), { days: 7, compact: true });
+  if (cal) el.append(cal);
   const jr = LS.get("dk.journal", []).filter((t) => t.status === "open");
   const list = tab === "보유" ? jr.map((t) => t.c) : watchList();
   const rows = list.map((c) => by[c]).filter(Boolean);
@@ -835,10 +900,11 @@ async function renderKR(v, params) {
   indexPanel(main, m.index, { key: "kr", src: `KRX · 기준일 ${m.asof} · 거래대금 억원`, scale: 1e8, unit: "억" });
   const g = h("div", { class: "grid", style: { gridTemplateColumns: "minmax(0,1fr) minmax(0,1.4fr)" } });
   if (rg && isNum(rg.score)) g.append(healthCard(rg, "KRX 보통주"));
-  if (sec?.rows?.length) g.append(treemapCard("업종 지도", sec.rows.map((r) => ({ name: r.name, v: r["1일"], w: r.cap })), "크기 = 시가총액 · 색 = 오늘 등락",
-    () => { location.hash = "#kr?t=섹터"; }));
+  const krRows = (await get("stocks.json"))?.rows || [];
+  if (sec?.rows?.length) g.append(marketMapCard("kr", "업종 지도", sec.rows.map((r) => ({ name: r.name, v: r["1일"], w: r.cap })), "크기 = 시가총액 · 색 = 오늘 등락",
+    krRows, () => { location.hash = "#kr?t=섹터"; }));
   g.classList.add("g2x"); main.append(g);
-  main.append(rankCard({ "많이 오른": m.movers.gainers, "많이 내린": m.movers.losers, "RS 급상승": m.movers.rs_up }, "kr.mv", "시총 1,000억 이상"));
+  main.append(rankCard({ "많이 오른": m.movers.gainers, "많이 내린": m.movers.losers, "RS 급상승": m.movers.rs_up, "52주 신고가": newHighs(krRows, 1000) }, "kr.mv", "시총 1,000억 이상"));
 }
 
 async function renderUS(v, params) {
@@ -885,10 +951,10 @@ async function renderUS(v, params) {
   const rows = st?.rows || [];
   const secCap = {}; for (const r of rows) secCap[r.s] = (secCap[r.s] || 0) + (r.cap || 0);
   const secMove = {}; for (const r of rows) if (isNum(r.r1d) && r.cap) { const x = (secMove[r.s] ||= [0, 0]); x[0] += r.r1d * r.cap; x[1] += r.cap; }
-  g.append(treemapCard("섹터 지도", Object.entries(secMove).map(([k, [a, b]]) => ({ name: k, v: a / b, w: secCap[k] })), "크기 = 시가총액 · 색 = 오늘 등락 (시총가중)"));
+  g.append(marketMapCard("us", "섹터 지도", Object.entries(secMove).map(([k, [a, b]]) => ({ name: k, v: a / b, w: secCap[k] })), "크기 = 시가총액 · 색 = 오늘 등락 (시총가중)", rows));
   main.append(g);
   const byR = (f, desc = true) => [...rows].filter((r) => isNum(r[f])).sort((a, b) => (desc ? b[f] - a[f] : a[f] - b[f]));
-  main.append(rankCard({ "많이 오른": byR("r1d"), "많이 내린": byR("r1d", false), "RS 상위": byR("rs") }, "us.mv", "S&P 500 + 나스닥 100"));
+  main.append(rankCard({ "많이 오른": byR("r1d"), "많이 내린": byR("r1d", false), "RS 상위": byR("rs"), "52주 신고가": newHighs(rows, 0) }, "us.mv", "S&P 500 + 나스닥 100"));
 }
 /* ───────── 섹터 (국내 탭) ───────── */
 function renderSector(v, sec, want = null) {
@@ -2262,6 +2328,35 @@ function svgBars(vals) {
 }
 
 /* ───────── 매크로: 목록 + 큰 차트 하나 ───────── */
+/* ───────── 경제·시장 일정 (TradingView·Investing 경제 캘린더 참고) ───────── */
+const WD = ["일", "월", "화", "수", "목", "금", "토"];
+/** cal = calendar.json. days: 오늘부터 며칠까지, compact: 오른쪽 레일용 (중요도 2 이상, 최대 5건) */
+function calendarCard(cal, { days = 30, compact = false } = {}) {
+  const now = new Date(Date.now() + 9 * 3600e3);             // 한국 날짜
+  const today = now.toISOString().slice(0, 10);
+  const until = new Date(now.getTime() + days * 864e5).toISOString().slice(0, 10);
+  let ev = (cal?.events || []).filter((e) => e.d >= today && e.d <= until);
+  if (compact) ev = ev.filter((e) => e.imp >= 2).slice(0, 5);
+  if (!ev.length) return null;
+  const dLabel = (d) => `${+d.slice(5, 7)}/${+d.slice(8, 10)} (${WD[new Date(`${d}T12:00:00Z`).getUTCDay()]})${d === today ? " · 오늘" : ""}`;
+  // 월간 지표(날짜가 1일)는 몇 월 값인지 붙이고, 매일 나오는 금리는 값만
+  const prevTxt = (p) => (p ? `직전 ${fmt(p.v, p.unit === "천명" ? 0 : p.unit === "%" ? 2 : 1)}${p.unit}${p.d.endsWith("-01") ? ` (${+p.d.slice(5, 7)}월)` : ""}` : "");
+  const byDay = {};
+  for (const e of ev) (byDay[e.d] ||= []).push(e);
+  const body = h("div", { class: "cal" });
+  for (const [d, list] of Object.entries(byDay)) {
+    body.append(h("div", { class: "cal-day" }, dLabel(d)));
+    for (const e of list) body.append(h("div", { class: `cal-row imp${e.imp}`, title: e.src || "" },
+      h("span", { class: "cal-t mono" }, e.t || ""),
+      h("span", { class: "cal-n" }, h("span", { class: "cal-r" }, e.region), e.name),
+      compact ? null : h("span", { class: "cal-p lbl" }, prevTxt(e.prev)),
+      h("span", { class: "cal-i", "aria-label": `중요도 ${e.imp}` }, "●".repeat(e.imp))));
+  }
+  const head = compact
+    ? h("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: "6px" } }, h("h2", {}, "다가오는 일정"), h("a", { class: "lbl", href: "#macro" }, "전체 보기"))
+    : h("div", { class: "card-h" }, h("b", {}, "경제·시장 일정"), h("span", { class: "src" }, `앞으로 ${days}일 · 한국 시각 · 미국 FRED 발표 일정, 국내는 규칙 계산`));
+  return h("section", { class: "card" }, head, body);
+}
 const SPANS = { "1개월": 31, "3개월": 92, "6개월": 183, "1년": 366, "3년": 1100 };
 async function renderMacro(v) {
   const mc = await get("macro.json");
@@ -2302,6 +2397,8 @@ async function renderMacro(v) {
   const big = card(sel, st ? `${fmt(st.last, st.d)}${unitTxt(s)} · ${span} ${st.txt}` : "", s.src);
   const el = h("div", { class: "chart", style: { height: "360px" } });
   big.body.append(el);
+  const calCard = calendarCard(await get("calendar.json"), { days: 30 });
+  if (calCard) { calCard.style.marginBottom = "16px"; v.append(calCard); }
   v.append(h("div", { class: "macro-wrap" }, h("div", { class: "card macro-side" }, listEl), h("div", { class: "macro-main" }, big.el)));
   if (st) requestAnimationFrame(() => lineChart(el, st.c, { unit: st.isRate ? s.unit : "", digits: st.d }));
 }

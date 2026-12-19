@@ -179,6 +179,17 @@ details.more summary { cursor: pointer; color: var(--text-2); font-size: 13px; }
 .treemap .cell .n { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .treemap .cell .p { font-size: 12px; }
 .treemap .cell.tiny div { padding: 4px 5px; }
+.treemap.smap { cursor: pointer; }
+/* 경제·시장 일정 */
+.cal-day { margin: 10px 0 4px; font-size: 12px; font-weight: 700; color: var(--text-2); }
+.cal-day:first-child { margin-top: 0; }
+.cal-row { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto auto; gap: 8px; align-items: baseline; padding: 5px 0; border-top: 1px solid var(--line); font-size: 13px; }
+.cal-t { color: var(--text-3); font-size: 12px; }
+.cal-n { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cal-r { display: inline-block; margin-right: 6px; padding: 0 5px; border-radius: 4px; background: var(--chip); color: var(--text-3); font-size: 11px; }
+.cal-i { font-size: 8px; letter-spacing: 1px; color: var(--text-3); }
+.cal-row.imp3 .cal-n { font-weight: 700; }
+.cal-row.imp3 .cal-i { color: var(--warn); }
 .rank-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 0 24px; margin-top: 8px; }
 
 /* 오른쪽 레일 */

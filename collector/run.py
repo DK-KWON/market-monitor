@@ -18,6 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import backtest  # noqa: E402
 import build  # noqa: E402
+import econ_calendar  # noqa: E402
 import flows  # noqa: E402
 import events  # noqa: E402
 import fundamentals  # noqa: E402
@@ -88,6 +89,13 @@ def refresh_macro():
     if macro:
         write_json("macro.json", macro)
     return macro or read_json("macro.json", {})
+
+
+def run_calendar():
+    """경제·시장 일정 → calendar.json. 매크로 뒤에 돌아야 직전 값을 붙일 수 있다."""
+    cal = econ_calendar.build()
+    if cal["events"]:
+        write_json("calendar.json", cal)
 
 
 def write_charts(charts: dict, market: str = "KR", folder: str = "charts", only: set | None = None) -> None:
@@ -429,6 +437,7 @@ def main():
 
         if slot in ("pre", "close"):
             step("매크로", refresh_macro)
+            step("일정", run_calendar)
             step("미국", run_us)
         if slot == "pre":
             step("과거 백필", run_backfill)
