@@ -308,6 +308,8 @@ function paintLiveStock(el) {
 function paintLive(el) {
   const q = (LIVE?.items || []).find((x) => x.name === el.dataset.live || x.key === el.dataset.live);
   if (!q || !isNum(q.value)) return;
+  // 장전(08:00~09:00)·주말·밤에는 KIS 등락률이 0 이라 덮어쓰지 않음 → 수집한 KRX 종가 기준 등락률(차트와 같은 값)을 그대로 둠
+  if (!liveDay(q)) return;
   el.querySelector(".v").textContent = fmt(q.value, 2);
   const c = el.querySelector(".c");
   c.textContent = pct(q.chg_pct); c.className = `c num ${sgn(q.chg_pct)}`;
