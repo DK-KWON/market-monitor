@@ -356,13 +356,14 @@ function bestNow(score) {
   const r = (score?.rows || []).filter((x) => isNum(x.ex20_recent));
   return r.length ? r.reduce((a, b) => (b.ex20_recent > a.ex20_recent ? b : a)) : null;
 }
-function regimeSide(rg, strat, breadth) {
+function regimeSide(rg, strat, withA200) {
   const [tone, label, text] = GUIDE(rg.score);
   const ex = rg.exposure || {}, ftd = rg.ftd || {};
   const best = bestNow(strat?.score);
   const go = (k) => (e) => { e.preventDefault(); UI.set("sc.k", k); location.hash = "#screen"; };
-  const b = breadth ? Object.values(breadth)[0] : null;
-  const lead = b && isNum(b.above_ma200) ? `200일선 위에 있는 종목은 ${fmt(b.above_ma200)}%예요. ` : "";
+  // 아래 '시장 체력' 카드와 같은 값(KOSPI+KOSDAQ 보통주, 200거래일 이력 있는 종목)을 써서 두 숫자가 항상 같게
+  const a200 = withA200 ? rg.components?.["200일선 위 종목 비율"] : null;
+  const lead = isNum(a200) ? `200일선 위에 있는 종목은 ${fmt(a200)}%예요. ` : "";
   return h("div", { class: "hero-side" },
     h("div", { style: { display: "flex", alignItems: "center", gap: "8px" } }, h("span", { class: `pill ${tone}` }, label),
       h("b", { class: "num", style: { fontSize: "20px" } }, fmt(rg.score)), h("span", { class: "lbl" }, "/ 100"),
@@ -374,10 +375,10 @@ function regimeSide(rg, strat, breadth) {
       best ? h("a", { class: "box wide", href: "#screen", onclick: go(best.name), style: { color: "var(--text)", textDecoration: "none" } },
         h("span", { class: "lbl" }, "지금 통하는 전략"), h("b", {}, best.name), h("span", { class: "lbl" }, ` 최근 3개월 ${best.ex20_recent > 0 ? "+" : ""}${fmt(best.ex20_recent, 1)}%p →`)) : null));
 }
-async function heroCard(v, rg, strat, breadth, withBrief) {
+async function heroCard(v, rg, strat, withA200, withBrief) {
   const d = withBrief ? await get("briefs.json") : null;
   const b = d?.briefs?.[0];
-  const side = rg && isNum(rg.score) ? regimeSide(rg, strat, breadth) : null;
+  const side = rg && isNum(rg.score) ? regimeSide(rg, strat, withA200) : null;
   if (!b && !side) return;
   let main = null;
   if (b) {
@@ -896,7 +897,7 @@ async function renderKR(v, params) {
   v.append(pageHead("국내 시장", `KOSPI · KOSDAQ · 기준일 ${m.asof}`, mktTabs("kr", tab)));
   const main = h("div", { class: "stack" });
   v.append(h("div", { class: "home-grid" }, main, await rail()));
-  await heroCard(main, rg, strat, m.breadth, false);
+  await heroCard(main, rg, strat, true, false);
   tiles(main, [{ name: "코스피", s: m.index.KOSPI, live: "KOSPI" }, { name: "코스닥", s: m.index.KOSDAQ, live: "KOSDAQ" },
     { name: "S&P 500", s: um?.index?.["S&P 500"], href: "#us" }, { name: "나스닥", s: um?.index?.["나스닥"], href: "#us" }]);
   indexPanel(main, m.index, { key: "kr", src: `KRX · 기준일 ${m.asof} · 거래대금 억원`, scale: 1e8, unit: "억" });
